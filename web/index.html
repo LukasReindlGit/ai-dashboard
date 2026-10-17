@@ -298,15 +298,24 @@
   .keys button:hover { background: #ffffff26; }
   .sendrow { display: flex; gap: 8px; align-items: flex-end; }
   .sendrow textarea {
-    flex: 1; resize: none; min-height: 38px; max-height: 160px; padding: 9px 11px; border-radius: 6px; border: 1px solid #ffffff33;
-    background: #ffffff10; color: #fff; font: 13px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    flex: 1; resize: none; min-height: 84px; max-height: 45vh; padding: 9px 11px; border-radius: 6px; border: 1px solid #ffffff33;
+    background: #ffffff10; color: #fff; font: 14px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    transition: min-height .12s ease;
   }
+  /* writing: room for ~6 lines from the first character, growing up to 45% of the screen (grow()).
+     Not on focus alone: tapping the mic in an empty box would blur it and move the button away mid-tap. */
+  .sendrow textarea.has-text { min-height: 136px; }
+  /* 2x2 next to the box, so the text keeps the width: language + mic above, image + send below.
+     Placed by area, so the mic stays put when the language button is hidden (no speech recognition). */
+  .sendbtns { display: grid; grid-template-columns: 38px auto; grid-template-areas: "lang mic" "attach send"; gap: 8px; flex: none; }
+  .sendbtns #lang { grid-area: lang; } .sendbtns #mic { grid-area: mic; width: auto; }
+  .sendbtns #attach { grid-area: attach; } .sendbtns [type=submit] { grid-area: send; }
   .sendrow textarea:focus { outline: none; border-color: var(--cloud); box-shadow: 0 0 0 3px #1B96FF44; }
   .sendrow button { background: var(--brand); color: #fff; border: 0; border-radius: 6px; padding: 0 16px; height: 38px; font-weight: 600; cursor: pointer; }
   .sendrow button:hover { background: var(--cloud); }
   .sendrow .ghost { background: #ffffff14; border: 1px solid #ffffff2a; color: var(--term-text); padding: 0; width: 38px; flex: none; display: grid; place-items: center; }
   .sendrow .ghost:hover { background: #ffffff26; }
-  .sendrow #lang { font: 600 11px ui-monospace, Menlo, monospace; width: 34px; }
+  .sendrow #lang { font: 600 11px ui-monospace, Menlo, monospace; }
   .sendrow #mic.rec { background: #BA0517; border-color: #BA0517; color: #fff; animation: recpulse 1.4s infinite; }
   .sendrow #mic.off { opacity: .45; }
   @keyframes recpulse { 0%,100% { box-shadow: 0 0 0 0 #BA051799; } 50% { box-shadow: 0 0 0 7px #BA051700; } }
@@ -511,15 +520,17 @@
       </div>
       <form class="sendrow" id="sendf">
         <textarea id="msg" rows="1" placeholder="Type or dictate… Enter sends, Shift+Enter for a new line"></textarea>
-        <button type="button" class="ghost" id="attach" title="Attach an image (you can also paste or drop one)" aria-label="Attach an image">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
-        </button>
-        <input type="file" id="attachfile" accept="image/*" multiple hidden>
-        <button type="button" class="ghost" id="lang" title="Dictation language (click to switch)">EN</button>
-        <button type="button" class="ghost" id="mic" title="Dictate (click again to stop)" aria-label="Dictate">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-        </button>
-        <button type="submit">Send</button>
+        <div class="sendbtns">
+          <button type="button" class="ghost" id="attach" title="Attach an image (you can also paste or drop one)" aria-label="Attach an image">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
+          </button>
+          <input type="file" id="attachfile" accept="image/*" multiple hidden>
+          <button type="button" class="ghost" id="lang" title="Dictation language (click to switch)">EN</button>
+          <button type="button" class="ghost" id="mic" title="Dictate (click again to stop)" aria-label="Dictate">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+          </button>
+          <button type="submit">Send</button>
+        </div>
       </form>
     </div>
   </div>
@@ -1079,7 +1090,11 @@ document.querySelectorAll("#keys button").forEach((b) => b.onclick = async () =>
   catch (e) { toast(e.message, true); }
 });
 const msg = $("#msg");
-const grow = () => { msg.style.height = "auto"; msg.style.height = Math.min(msg.scrollHeight, 160) + "px"; };
+const grow = () => {
+  msg.classList.toggle("has-text", !!msg.value);
+  msg.style.height = "auto";
+  msg.style.height = Math.min(msg.scrollHeight + 2, innerHeight * 0.45) + "px";
+};
 msg.addEventListener("input", grow);
 msg.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#sendf").requestSubmit(); }
