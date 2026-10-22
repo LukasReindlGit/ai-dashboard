@@ -41,7 +41,7 @@ CLAUDE_RE = re.compile(r"(^|/)claude(\s|$)")
 # Each running claude writes <pid>.json here: its session id, cwd and status (busy/idle/waiting).
 CLAUDE_SESSIONS = Path(os.environ.get("CLAUDE_SESSIONS", "/claude/sessions"))
 # Put Claude sessions to sleep after this many idle minutes, to free their memory (0 = never).
-SLEEP_AFTER = int(os.environ.get("IDLE_SLEEP_MIN", "15")) * 60
+SLEEP_AFTER = int(os.environ.get("IDLE_SLEEP_MIN", "1")) * 60
 SLEEP_DIR = STATE_FILE.parent / "asleep"
 PAGE = os.sysconf("SC_PAGE_SIZE")
 KEYS = {"Enter", "Escape", "C-c", "Up", "Down", "Left", "Right", "Tab", "BTab", "BSpace", "Space",
@@ -662,9 +662,9 @@ def wake(name, wait=30):
 
 
 def sleeper():
-    """Every minute, put Claude sessions to sleep that have been idle for SLEEP_AFTER."""
+    """Every 15 s, put Claude sessions to sleep that have been idle for SLEEP_AFTER."""
     while True:
-        time.sleep(60)
+        time.sleep(15)
         try:
             now = time.time()
             for s in collect():
