@@ -12,9 +12,9 @@ session is doing and answer it from any browser, including your phone.
 - **Terminal in the browser.** Open any session to see its last 400 lines live. You can type into it, press keys (Esc, ↑/↓, 1/2/3, ⇧Tab, Ctrl-C), dictate with the built-in speech recognition (EN/DE), and run quick commands and the project's skills from a menu. Every command asks for confirmation first.
 - **Screenshots both ways.** Claude sessions can share images with you, and they show up on the session's card. You can upload images, or take photos on a phone, and their paths go into your next message.
 - **Cron jobs.** View, create, edit, pause and run the host user's crontab jobs, with schedules in plain English, next and last runs, and their logs.
-- **Usage limits.** Shows the 5-hour and weekly Claude usage windows in the header.
+- **Usage limits and RAM.** Shows the 5-hour and weekly Claude usage windows in the header, and how much of the server's memory is in use.
 - **Session management.** Start a new Claude session in any project, hide a session from the board, or end it. Each card links to the repository's GitHub issues.
-- **Idle sessions sleep.** A Claude session that has been idle for `IDLE_SLEEP_MIN` minutes (default 60) is stopped to free its memory, and its card keeps showing the last screen. Your next message or key resumes it in the same pane with `claude --resume` before it is delivered. Sessions that wait on a permission prompt, run a tool or are attached in a terminal are left alone.
+- **Idle sessions sleep.** A Claude session that has been idle for `IDLE_SLEEP_MIN` minutes (default 15) is stopped to free its memory, and its card keeps showing the last screen. Your next message or key resumes it in the same pane with `claude --resume` before it is delivered. Sessions that wait on a permission prompt, run a tool or are attached in a terminal are left alone.
 - **Per-server accent color.** Pick a color for each server, so browser tabs from several servers are easy to tell apart.
 - **Secure by default.** Logging in takes a password and a TOTP code. Sessions are stored on the server, the page has a strict CSP and CSRF protection, and the container is read-only with all capabilities dropped.
 
@@ -54,7 +54,7 @@ All host-specific settings are in `.env`. `.env.example` documents each one.
 | `BASE_IMAGE` | A base image whose tmux version matches the host's `tmux -V` (`ubuntu:22.04` has 3.2a, `debian:12` has 3.3a, `ubuntu:24.04` has 3.4). |
 | `PROJECTS_DIR` | Folder with one subfolder per project, mounted read-only. It is used for grouping, the new-session list, project skills and the issue links. |
 | `CLAUDE_DIR` | That user's `~/.claude`. It provides personal skills, the usage-limit file and the screenshot skill. |
-| `IDLE_SLEEP_MIN` | Minutes before an idle Claude session is put to sleep (default 60, `0` = never). |
+| `IDLE_SLEEP_MIN` | Minutes before an idle Claude session is put to sleep (default 15, `0` = never). Waking one takes 1–2 s.. |
 | `SHOTS_DIR`, `SHOTS_KEEP_DAYS`, `SHOTS_MAX_MB` | Where screenshots are stored (default `CLAUDE_DIR/screenshots`), how long they are kept (14 days) and the size cap (500 MB). |
 | `CRON_USER`, `CRON_SPOOL`, `LOG_GROUP` | The crontab the cron view edits, and the group that may read `/var/log/syslog` (`adm`, gid 4). |
 | `PROXY_NETWORK`, `TRUSTED_PROXY` | The Docker network that is shared with the reverse proxy, and the only container whose `X-Real-IP` header is trusted. |

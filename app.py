@@ -41,7 +41,7 @@ CLAUDE_RE = re.compile(r"(^|/)claude(\s|$)")
 # Each running claude writes <pid>.json here: its session id, cwd and status (busy/idle/waiting).
 CLAUDE_SESSIONS = Path(os.environ.get("CLAUDE_SESSIONS", "/claude/sessions"))
 # Put Claude sessions to sleep after this many idle minutes, to free their memory (0 = never).
-SLEEP_AFTER = int(os.environ.get("IDLE_SLEEP_MIN", "60")) * 60
+SLEEP_AFTER = int(os.environ.get("IDLE_SLEEP_MIN", "15")) * 60
 SLEEP_DIR = STATE_FILE.parent / "asleep"
 PAGE = os.sysconf("SC_PAGE_SIZE")
 KEYS = {"Enter", "Escape", "C-c", "Up", "Down", "Left", "Right", "Tab", "BTab", "BSpace", "Space",
@@ -402,6 +402,16 @@ def collect():
     order = {"attention": 0, "working": 1, "waiting": 2, "limit": 3, "idle": 4, "done": 5}
     out.sort(key=lambda x: (x["family"], order.get(x["state"], 9), x["name"]))
     return out
+
+
+def read_ram():
+    """Host memory in bytes (a container's /proc/meminfo shows the host's)."""
+    info = {}
+    for line in open("/proc/meminfo"):
+        k, v = line.split(":", 1)
+        info[k] = int(v.split()[0]) * 1024
+    return {"total": info["MemTotal"], "available": info["MemAvailable"],
+            "swap_total": info.get("SwapTotal", 0), "swap_free": info.get("SwapFree", 0)}
 
 
 def read_limits():
@@ -898,6 +908,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = {"ok": True, "now": int(time.time()), "sessions": collect(), "limits": read_limits()}
             except Exception as e:  # tmux server gone, socket missing, ...
                 data = {"ok": False, "now": int(time.time()), "error": str(e), "sessions": [], "limits": read_limits()}
+            data["ram"] = read_ram()
             data["shots_rev"] = shots.rev()
             data["build"] = BUILD
             return self.send(200, json.dumps(data), "application/json")

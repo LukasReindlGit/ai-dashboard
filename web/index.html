@@ -100,7 +100,7 @@
   .lim.crit .lfill { background: #FF8A9A; } .lim.crit b { color: #FF8A9A; }
   .lim.reset { opacity: .5; }
   .lim.old { opacity: .65; }
-  .limits.stale .lim { opacity: .55; }
+  .limits.stale .lim:not(.ram) { opacity: .55; }
 
   /* ---- toolbar ---- */
   .tools { display: flex; gap: 8px; align-items: center; margin: 22px 0 6px; flex-wrap: wrap; }
@@ -436,6 +436,7 @@
     .sd-body .row { flex-direction: column; }
     .sd-body .row select { flex: none; }
     .hide-sm { display: none; }
+    .lim.ram small { display: none; }
     .tools input { max-width: none; margin-left: 0; flex-basis: 100%; order: 9; }
     .dhead #dsub { display: none; }
     .dhead { padding: 8px 10px; gap: 8px; }
@@ -965,9 +966,23 @@ const LIMITS = [
   { key: "five_hour", label: "5h", span: 5 * 3600, hint: "5-hour window" },
   { key: "seven_day", label: "Week", span: 7 * 86400, hint: "7-day window" },
 ];
+const GB = (b) => (b / 1073741824).toFixed(1) + " GB";
+function ramMeter() {
+  const r = data?.ram;
+  if (!r) return "";
+  const pct = 100 * (1 - r.available / r.total);
+  const claude = (data.sessions || []).reduce((n, s) => n + (s.mem || 0), 0);
+  const swap = r.swap_total - r.swap_free;
+  const level = pct >= 90 ? "crit" : pct >= 75 ? "warn" : "";
+  return `<div class="lim ram ${level}" title="Server RAM: ${GB(r.total - r.available)} of ${GB(r.total)} used, ${GB(r.available)} available · Claude sessions use ${GB(claude)}${r.swap_total ? ` · swap ${GB(swap)} of ${GB(r.swap_total)}` : ""}">
+    <span>RAM</span>
+    <div class="ltrack"><div class="lfill" style="width:${Math.min(100, pct)}%"></div></div>
+    <b>${Math.round(pct)}%</b><small>${GB(r.available)} free</small>
+  </div>`;
+}
 function renderLimits() {
   const L = data?.limits, rl = L?.rate_limits, el = $("#limits");
-  if (!rl) { el.innerHTML = ""; return; }
+  if (!rl) { el.title = ""; el.innerHTML = ramMeter(); return; }
   const now = data.now, age = now - L.updated;
   const fmtReset = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
   el.classList.toggle("stale", age > 3600);
@@ -988,7 +1003,7 @@ function renderLimits() {
       <div class="ltrack"><div class="lfill" style="width:${Math.min(100, pct)}%"></div>${elapsed != null ? `<i class="lpace" style="left:${elapsed}%"></i>` : ""}</div>
       <b>${Math.round(pct)}%</b>${at ? `<small>${ago(at - now)}</small>` : ""}
     </div>`;
-  }).join("");
+  }).join("") + ramMeter();
 }
 
 function render() {
