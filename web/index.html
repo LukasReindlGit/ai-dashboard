@@ -952,6 +952,8 @@ function card(s, now) {
       <span title="Last output">● ${ago(now - s.activity)} ago</span>
       ${s.running_for != null ? `<span title="Batch process runtime">⏱ ${ago(s.running_for)}</span>` : ""}
       <span title="Session age">⌂ ${ago(now - s.created)}</span>
+      ${s.mem ? `<span title="Memory used by Claude">▣ ${Math.round(s.mem / 1048576)} MB</span>` : ""}
+      ${s.asleep ? `<span title="Asleep to free memory; your next message resumes it">☾ asleep</span>` : ""}
       ${s.issues_url ? `<a class="gitbtn" href="${esc(s.issues_url)}" target="_blank" rel="noopener" title="Issues: ${esc(s.issues_url.replace("https://", ""))}" aria-label="Open repo issues">${GIT_SVG}</a>` : ""}
       <button data-s="${esc(s.name)}" class="open">Open</button>
       <button data-s="${esc(s.name)}" class="more" data-menu title="Commands &amp; options" aria-label="More">⋯</button>

@@ -37,6 +37,13 @@ STATE_FILE = Path(os.environ.get("STATE_DIR", "/data")) / "state.json"
 LIMITS_FILE = Path(os.environ.get("LIMITS_FILE", "/root/.claude/usage/limits.json"))
 HEX_COLOR = re.compile(r"^#[0-9a-f]{6}$")
 SESSION_NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+CLAUDE_RE = re.compile(r"(^|/)claude(\s|$)")
+# Each running claude writes <pid>.json here: its session id, cwd and status (busy/idle/waiting).
+CLAUDE_SESSIONS = Path(os.environ.get("CLAUDE_SESSIONS", "/claude/sessions"))
+# Put Claude sessions to sleep after this many idle minutes, to free their memory (0 = never).
+SLEEP_AFTER = int(os.environ.get("IDLE_SLEEP_MIN", "60")) * 60
+SLEEP_DIR = STATE_FILE.parent / "asleep"
+PAGE = os.sysconf("SC_PAGE_SIZE")
 KEYS = {"Enter", "Escape", "C-c", "Up", "Down", "Left", "Right", "Tab", "BTab", "BSpace", "Space",
         "y", "n", *"0123456789"}
 
@@ -81,6 +88,23 @@ def descendants(pid, procs):
         out.append(p)
         stack.extend(kids.get(p, []))
     return out
+
+
+def rss(pids):
+    total = 0
+    for p in pids:
+        try:
+            total += int(open(f"/proc/{p}/statm").read().split()[1]) * PAGE
+        except (OSError, ValueError, IndexError):
+            pass
+    return total
+
+
+def claude_meta(pid):
+    try:
+        return json.loads((CLAUDE_SESSIONS / f"{pid}.json").read_text())
+    except (OSError, ValueError):
+        return None
 
 
 def boot_time():
@@ -297,7 +321,8 @@ def collect():
         desc = descendants(pane["pid"], procs)
         cmds = [(p, procs[p][2]) for p in desc if p in procs]
         batch_proc = next(((p, c) for p, c in cmds if "batch.py" in c and "--dry-run" not in c), None)
-        has_claude = pane["cmd"] == "claude" or any(re.search(r"(^|/)claude(\s|$)", c) for _, c in cmds)
+        claude_pids = [p for p, c in cmds if CLAUDE_RE.search(c)]
+        has_claude = pane["cmd"] == "claude" or bool(claude_pids)
         if s["name"].startswith("batch") or batch_proc:
             kind = "batch"
         elif has_claude:
@@ -305,7 +330,23 @@ def collect():
         else:
             kind = "shell"
 
-        cap = capture(pane["target"], 3000 if kind == "batch" else 400)
+        claude = None
+        meta = next((m for m in map(claude_meta, claude_pids) if m), None) if kind == "claude" else None
+        if meta:
+            tree = [meta["pid"], *descendants(meta["pid"], procs)]
+            claude = {"pid": meta["pid"], "sid": meta.get("sessionId"), "cwd": meta.get("cwd"),
+                      "status": meta.get("status"), "since": int(meta.get("statusUpdatedAt", 0) / 1000),
+                      "mem": rss(tree),
+                      # a Bash tool command (or background shell) still running under it
+                      "tools": any("shell-snapshots" in procs[p][2] for p in tree[1:] if p in procs)}
+        snap = load_snapshot(s["name"], s["created"])
+        if snap and kind == "claude":
+            drop_snapshot(s["name"])  # it is running again (woken by hand in the terminal)
+            snap = None
+        if snap:
+            kind = "claude"  # asleep: show it as it looked when it went to sleep
+
+        cap = snap["cap"] if snap else capture(pane["target"], 3000 if kind == "batch" else 400)
         lines = [p for p, _ in cap]
         batch = parse_batch(lines) if kind == "batch" else None
         if kind == "batch" and batch and batch["planned"] is None and not batch["events"] and not batch["current"]:
@@ -351,7 +392,10 @@ def collect():
             "preview": meaningful(cap, 14),
             "issues_url": issues_url(path),
             "skills": skills_for(path) if kind == "claude" else None,
+            "target": pane["target"], "claude": claude, "asleep": bool(snap),
+            "mem": claude["mem"] if claude else None,
         })
+    prune_snapshots(out)
     hidden = hidden_keys(out)
     for x in out:
         x["hidden"] = (x["name"], x["created"]) in hidden
@@ -526,6 +570,103 @@ def set_color(color):
         st = load_state()
         st["color"] = color
         save_state(st)
+
+
+# ---------------------------------------------------------------- sleeping sessions
+# An idle claude still holds hundreds of MB. After SLEEP_AFTER idle seconds the pane's
+# claude is replaced (respawn-pane: the host tmux server does the killing, which the
+# container's AppArmor profile would not allow) by a placeholder shell. The dashboard keeps
+# showing a snapshot of the screen, and the next message or key restarts it in place with
+# `claude --resume <session id>` before it is delivered.
+
+SLEEP_LOCK = threading.Lock()
+
+
+def load_snapshot(name, created):
+    try:
+        snap = json.loads((SLEEP_DIR / f"{name}.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return snap if snap.get("created") == created else None
+
+
+def drop_snapshot(name):
+    try:
+        (SLEEP_DIR / f"{name}.json").unlink()
+    except OSError:
+        pass
+
+
+def prune_snapshots(sessions):
+    live = {s["name"] for s in sessions}
+    for f in SLEEP_DIR.glob("*.json"):
+        if f.stem not in live:
+            drop_snapshot(f.stem)
+
+
+def claude_cmd(sid):
+    return f'PATH="$HOME/.local/bin:$PATH" claude --resume {shlex.quote(sid)}; exec bash'
+
+
+def sleep_session(s):
+    c = s["claude"]
+    with SLEEP_LOCK:
+        SLEEP_DIR.mkdir(exist_ok=True)
+        snap = {"created": s["created"], "sid": c["sid"], "cwd": c["cwd"], "at": int(time.time()),
+                "mem": c["mem"], "cap": capture(s["target"], 400)}
+        tmp = SLEEP_DIR / f"{s['name']}.tmp"
+        tmp.write_text(json.dumps(snap))
+        tmp.replace(SLEEP_DIR / f"{s['name']}.json")
+        # Someone attached with tmux sees this, and Enter there resumes it too.
+        note = ("Claude is asleep to free memory; the dashboard wakes it on your next message. "
+                "Press Enter to resume it here.")
+        tmux("respawn-pane", "-k", "-t", s["target"], "-c", c["cwd"],
+             f"printf '\\n%s\\n' {shlex.quote(note)}; read -r _; {claude_cmd(c['sid'])}")
+    print(f"asleep: {s['name']} ({c['mem'] >> 20} MB, session {c['sid']})", flush=True)
+
+
+def wake(name, wait=30):
+    """Resume a sleeping session; return once claude is ready for input. No-op if awake."""
+    with SLEEP_LOCK:
+        created = int(tmux("display-message", "-p", "-t", f"={name}:", "#{session_created}").strip())
+        snap = load_snapshot(name, created)
+        if not snap:
+            return
+        pane, cmd = tmux("display-message", "-p", "-t", f"={name}:", "#{pane_id}\t#{pane_current_command}").strip().split("\t")
+        if cmd != "bash":  # not the placeholder any more (resumed by hand, or another command)
+            drop_snapshot(name)
+            return
+        tmux("respawn-pane", "-k", "-t", pane, "-c", snap["cwd"], claude_cmd(snap["sid"]))
+        drop_snapshot(name)
+        print(f"awake: {name}", flush=True)
+        pid = int(tmux("display-message", "-p", "-t", pane, "#{pane_pid}").strip())
+        end = time.time() + wait
+        while time.time() < end:
+            time.sleep(0.4)
+            procs = proc_table()
+            metas = [claude_meta(p) for p in descendants(pid, procs) if CLAUDE_RE.search(procs[p][2])]
+            if any(m and m.get("status") == "idle" for m in metas):
+                time.sleep(0.6)  # let the input box finish drawing
+                return
+        raise RuntimeError(f"{name} was resumed but is not ready yet; send again in a moment")
+
+
+def sleeper():
+    """Every minute, put Claude sessions to sleep that have been idle for SLEEP_AFTER."""
+    while True:
+        time.sleep(60)
+        try:
+            now = time.time()
+            for s in collect():
+                c = s["claude"]
+                # A prompt on screen means it has a transcript to resume (a fresh claude has none).
+                if (c and c["sid"] and c["cwd"] and c["status"] == "idle" and not c["tools"]
+                        and s["task"]["prompt"]
+                        and s["state"] == "idle" and not s["attached"]
+                        and now - max(c["since"], s["activity"]) > SLEEP_AFTER):
+                    sleep_session(s)
+        except Exception as e:
+            print(f"sleeper: {e}", flush=True)
 
 
 def session_names():
@@ -779,7 +920,9 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if name not in session_names():
                     return self.send(404, '{"error":"no such session"}', "application/json")
-                cap = capture(f"={name}:", 400)
+                created = int(tmux("display-message", "-p", "-t", f"={name}:", "#{session_created}").strip())
+                snap = load_snapshot(name, created)
+                cap = snap["cap"] if snap else capture(f"={name}:", 400)
                 while cap and not cap[-1][0].strip():
                     cap.pop()
                 # Claude pins its input box to the bottom of a tall pane, so a near-empty
@@ -910,6 +1053,8 @@ class Handler(BaseHTTPRequestHandler):
             name = str(body.get("s") or "")
             if name not in session_names():
                 return reply(404, {"error": "no such session"})
+            if r in ("/api/send", "/api/keys"):
+                wake(name)
             if r == "/api/send":
                 send_text(name, str(body.get("text") or "")[:20000], bool(body.get("enter", True)))
             elif r == "/api/keys":
@@ -921,6 +1066,7 @@ class Handler(BaseHTTPRequestHandler):
                 set_hidden(name, int(body.get("created") or 0), bool(body.get("hidden", True)))
             elif r == "/api/kill":
                 tmux("kill-session", "-t", f"={name}")
+                drop_snapshot(name)
             else:
                 return reply(404, {"error": "not found"})
             return reply(200, {"ok": True})
@@ -936,5 +1082,7 @@ if __name__ == "__main__":
     auth.startup()
     print(shots.install_skill(os.environ.get("DASHBOARD_URL") or f"https://{os.environ.get('VIRTUAL_HOST', 'localhost')}{BASE}/"),
           flush=True)
+    if SLEEP_AFTER:
+        threading.Thread(target=sleeper, daemon=True).start()
     print(f"aidash on :{PORT}{BASE}/", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

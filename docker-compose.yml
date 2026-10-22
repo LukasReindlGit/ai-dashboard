@@ -17,6 +17,8 @@
 #   - CLAUDE_DIR: ~/.claude of that user. skills/ adds personal skills to the menu.
 #     usage/limits.json (written by the Claude Code status line,
 #     ~/.claude/statusline.py) feeds the usage-limit bars. Both are optional.
+#     sessions/ (each running claude's session id and status) lets idle sessions sleep:
+#     after IDLE_SLEEP_MIN minutes Claude is stopped and resumed on the next message.
 #   - CRON_SPOOL: the host cron spool (/var/spool/cron/crontabs). The "Cron jobs" view
 #     edits CRON_USER's crontab in it (in place, a backup of each version goes to
 #     ./data/cron-backups). Root only: the spool dir is closed to other users.
@@ -59,6 +61,7 @@ services:
       CRON_USER: ${CRON_USER:-root}
       HOST_LOG_DIR: /hostlog
       SHOTS_DIR: ${SHOTS_DIR:-${CLAUDE_DIR}/screenshots}
+      IDLE_SLEEP_MIN: ${IDLE_SLEEP_MIN:-60}
       SHOTS_KEEP_DAYS: ${SHOTS_KEEP_DAYS:-14}
       SHOTS_MAX_MB: ${SHOTS_MAX_MB:-500}
       SKILL_DIR: ${CLAUDE_DIR}/skills/dashboard-screenshots
@@ -73,6 +76,7 @@ services:
       - ${PROJECTS_DIR}:${PROJECTS_DIR}:ro
       - ${CLAUDE_DIR:?set CLAUDE_DIR in .env}/skills:/claude/skills:ro
       - ${CLAUDE_DIR}/usage:/claude/usage:ro
+      - ${CLAUDE_DIR}/sessions:/claude/sessions:ro
       - ${SHOTS_DIR:-${CLAUDE_DIR}/screenshots}:${SHOTS_DIR:-${CLAUDE_DIR}/screenshots}
       - ${CLAUDE_DIR}/skills/dashboard-screenshots:${CLAUDE_DIR}/skills/dashboard-screenshots
       - ${CRON_SPOOL:-/var/spool/cron/crontabs}:/cron
