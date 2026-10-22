@@ -42,6 +42,8 @@ CLAUDE_RE = re.compile(r"(^|/)claude(\s|$)")
 CLAUDE_SESSIONS = Path(os.environ.get("CLAUDE_SESSIONS", "/claude/sessions"))
 # Put Claude sessions to sleep after this many idle minutes, to free their memory (0 = never).
 SLEEP_AFTER = int(os.environ.get("IDLE_SLEEP_MIN", "1")) * 60
+# Claude's transcripts, <project>/<session id>.jsonl: only a session with one can be resumed.
+CLAUDE_PROJECTS = Path(os.environ.get("CLAUDE_PROJECTS", "/claude/projects"))
 SLEEP_DIR = STATE_FILE.parent / "asleep"
 PAGE = os.sysconf("SC_PAGE_SIZE")
 KEYS = {"Enter", "Escape", "C-c", "Up", "Down", "Left", "Right", "Tab", "BTab", "BSpace", "Space",
@@ -202,6 +204,22 @@ def ansi_lines(raw):
             continue
         out.append((p, "".join(parts) if p else ""))
     return out
+
+
+# Dim or grey text: placeholders and suggestions in Claude's input box, not something typed.
+SPAN = re.compile(r'<span style="([^"]*)">(.*?)</span>')
+
+
+def faint(css):
+    if "opacity:.6" in css or "color:#7c8aa0" in css or "color:#4d5a6e" in css:
+        return True
+    m = re.search(r"color:#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})", css)
+    return bool(m) and m[1] == m[2] == m[3] and 0x40 <= int(m[1], 16) <= 0xc0  # mid grey
+
+
+def typed(html_line):
+    text = SPAN.sub(lambda m: "" if faint(m[1]) else m[2], html_line)
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
 CHROME = re.compile(r"^[\s─━│┃╭╮╰╯]*$|⏵⏵|shift\+tab|/clear to save|^\s*❯\s*$|← for agents|↓ to manage")
@@ -378,15 +396,18 @@ def collect():
             # Skip the input box at the bottom (text there is a draft, not a sent prompt).
             borders = [i for i, l in enumerate(lines) if re.match(r"^─{20,}", l.strip())]
             history = lines[: borders[-2]] if len(borders) >= 2 else lines
+            box = [typed(h) for _, h in cap[borders[-2] + 1: borders[-1]]] if len(borders) >= 2 else []
+            draft = re.sub(r"^❯\s?", "", "\n".join(l.strip() for l in box)).strip()
             prompts = [m.group(1).strip() for m in (re.match(r"^❯\s+(.+)", l.strip()) for l in history)
                        if m and not re.match(r"\d\.", m.group(1))]
-            task = {"spinner": task, "prompt": prompts[-1][:240] if prompts else None}
+            task = {"spinner": task, "prompt": prompts[-1][:240] if prompts else None, "draft": bool(draft)}
 
         out.append({
             "name": s["name"], "kind": kind, "state": state, "label": label,
             "project": project, "family": family(project), "path": path,
             "created": s["created"], "attached": s["attached"], "windows": s["windows"],
-            "activity": pane["activity"], "command": pane["cmd"],
+            "activity": snap.get("activity", pane["activity"]) if snap else pane["activity"],
+            "command": "claude" if snap else pane["cmd"],
             "batch_cmd": batch_proc[1][:300] if batch_proc else None,
             "running_for": running_for, "batch": batch, "task": task,
             "preview": meaningful(cap, 14),
@@ -623,6 +644,7 @@ def sleep_session(s):
     with SLEEP_LOCK:
         SLEEP_DIR.mkdir(exist_ok=True)
         snap = {"created": s["created"], "sid": c["sid"], "cwd": c["cwd"], "at": int(time.time()),
+                "activity": s["activity"],
                 "mem": c["mem"], "cap": capture(s["target"], 400)}
         tmp = SLEEP_DIR / f"{s['name']}.tmp"
         tmp.write_text(json.dumps(snap))
@@ -669,9 +691,10 @@ def sleeper():
             now = time.time()
             for s in collect():
                 c = s["claude"]
-                # A prompt on screen means it has a transcript to resume (a fresh claude has none).
+                # Not with an unsent draft in its input box (it would be lost), and only with a
+                # transcript to resume (a claude that was never sent a prompt has none).
                 if (c and c["sid"] and c["cwd"] and c["status"] == "idle" and not c["tools"]
-                        and s["task"]["prompt"]
+                        and not s["task"]["draft"] and any(CLAUDE_PROJECTS.glob(f"*/{c['sid']}.jsonl"))
                         and s["state"] == "idle" and not s["attached"]
                         and now - max(c["since"], s["activity"]) > SLEEP_AFTER):
                     sleep_session(s)

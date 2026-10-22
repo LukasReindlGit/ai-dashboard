@@ -14,7 +14,7 @@ session is doing and answer it from any browser, including your phone.
 - **Cron jobs.** View, create, edit, pause and run the host user's crontab jobs, with schedules in plain English, next and last runs, and their logs.
 - **Usage limits and RAM.** Shows the 5-hour and weekly Claude usage windows in the header, and how much of the server's memory is in use.
 - **Session management.** Start a new Claude session in any project, hide a session from the board, or end it. Each card links to the repository's GitHub issues.
-- **Idle sessions sleep.** A Claude session that has been idle for `IDLE_SLEEP_MIN` minutes (default 1) is stopped to free its memory, and its card keeps showing the last screen. Your next message or key resumes it in the same pane with `claude --resume` before it is delivered. Sessions that wait on a permission prompt, run a tool or are attached in a terminal are left alone.
+- **Idle sessions sleep.** A Claude session that has been idle for `IDLE_SLEEP_MIN` minutes (default 1) is stopped to free its memory, and its card keeps showing the last screen. Your next message or key resumes it in the same pane with `claude --resume` before it is delivered. Sessions that wait on a permission prompt, run a tool, have an unsent draft in their input box or are attached in a terminal are left alone.
 - **Per-server accent color.** Pick a color for each server, so browser tabs from several servers are easy to tell apart.
 - **Secure by default.** Logging in takes a password and a TOTP code. Sessions are stored on the server, the page has a strict CSP and CSRF protection, and the container is read-only with all capabilities dropped.
 
