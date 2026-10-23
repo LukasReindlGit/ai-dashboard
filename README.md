@@ -53,6 +53,7 @@ All host-specific settings are in `.env`. `.env.example` documents each one.
 | `TMUX_SOCKET_DIR` | That user's tmux socket dir, `/tmp/tmux-<uid>`. Set `TMUX_SOCKET_NAME` only if you use `tmux -L`. |
 | `BASE_IMAGE` | A base image whose tmux version matches the host's `tmux -V` (`ubuntu:22.04` has 3.2a, `debian:12` has 3.3a, `ubuntu:24.04` has 3.4). |
 | `PROJECTS_DIR` | Folder with one subfolder per project, mounted read-only. It is used for grouping, the new-session list, project skills and the issue links. |
+| `EXTRA_ROOTS` | More folders like `PROJECTS_DIR`, `:`-separated (optional). Mount each one read-only at the same path in a `docker-compose.override.yml`, see below. |
 | `CLAUDE_DIR` | That user's `~/.claude`. It provides personal skills, the usage-limit file and the screenshot skill. |
 | `IDLE_SLEEP_MIN` | Minutes before an idle Claude session is put to sleep (default 1, `0` = never). Waking one takes 1–2 s. |
 | `SHOTS_DIR`, `SHOTS_KEEP_DAYS`, `SHOTS_MAX_MB` | Where screenshots are stored (default `CLAUDE_DIR/screenshots`), how long they are kept (14 days) and the size cap (500 MB). |
@@ -89,6 +90,17 @@ services:
 ```
 
 The external `PROXY_NETWORK` must still exist (`docker network create aidash`).
+
+### More session folders
+
+To start sessions outside `PROJECTS_DIR` too, list the folders in `EXTRA_ROOTS` in `.env`
+(for example `EXTRA_ROOTS=/home/me/youtube`) and mount each one at the same path:
+
+```yaml
+services:
+  app:
+    volumes: ["/home/me/youtube:/home/me/youtube:ro"]
+```
 
 ### Usage limits
 
@@ -128,7 +140,7 @@ Actions on a card:
 - **GitHub icon** opens the repository's issues, based on the `origin` remote. SSH host aliases such as `github-myorg` are mapped to github.com.
 - **Hide** removes a session from the board while it keeps running. A hidden session is identified by its name and creation time, so a new session with the same name shows up again.
 - **End** runs `tmux kill-session`, after a confirmation.
-- **+ New session** runs `claude [--continue] [prompt]` in a new tmux session in the chosen project. `claude` must be on the host user's `PATH`.
+- **+ New session** runs `claude [--continue] [prompt]` in a new tmux session in the chosen folder: `PROJECTS_DIR`, an `EXTRA_ROOTS` folder, or a subfolder of one. `claude` must be on the host user's `PATH`.
 
 Dictation uses the browser's Web Speech API. It needs no server component and works in
 Chrome, Edge and Safari (desktop, iOS and Android), but not in Firefox. Dictated text is

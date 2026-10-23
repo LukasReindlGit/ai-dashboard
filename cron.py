@@ -23,6 +23,7 @@ from pathlib import Path
 CRON_DIR = Path(os.environ.get("CRON_DIR", "/cron"))
 CRON_USER = os.environ.get("CRON_USER", "root")
 PROJECTS_ROOT = os.environ.get("PROJECTS_ROOT", "/root/projects")
+ROOTS = [r.rstrip("/") for r in [PROJECTS_ROOT, *os.environ.get("EXTRA_ROOTS", "").split(":")] if r.strip("/")]
 LOG_ROOT = os.environ.get("HOST_LOG_DIR", "/hostlog")  # host /var/log, read-only
 BACKUPS = Path(os.environ.get("STATE_DIR", "/data")) / "cron-backups"
 DISABLED = "#[off] "
@@ -239,9 +240,11 @@ def env_of(blocks):
 
 def project_of(cmd):
     """The first project folder the command mentions (absolute or ~/ path), if any."""
-    root = re.escape(PROJECTS_ROOT.rstrip("/"))
-    m = re.search(rf"(?:{root}|~/{re.escape(Path(PROJECTS_ROOT).name)})/([^/\s;&|>]+)", cmd)
-    return m.group(1) if m else None
+    for root in ROOTS:
+        m = re.search(rf"(?:{re.escape(root)}|~/{re.escape(Path(root).name)})/([^/\s;&|>]+)", cmd)
+        if m:
+            return m.group(1)
+    return None
 
 
 def log_of(cmd):

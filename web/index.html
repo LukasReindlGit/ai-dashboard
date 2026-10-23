@@ -1204,20 +1204,25 @@ $("#newbtn").onclick = async () => {
   try {
     projectList ||= (await (await fetch(BASE + "/api/projects", { cache: "no-store" })).json()).projects;
   } catch { return toast("Could not load projects", true); }
-  const sel = $("#nproj");
-  sel.innerHTML = projectList.map((p) => `<option>${esc(p.name)}</option>`).join("");
-  const fam = data?.sessions.find((s) => !s.hidden)?.project;
-  if (fam && projectList.some((p) => p.name === fam)) sel.value = fam;
-  $("#nname").value = suggestName(sel.value);
+  const sel = $("#nproj"), roots = [...new Set(projectList.map((p) => p.root))];
+  // one group per root: the root folder itself first, then its subfolders
+  sel.innerHTML = roots.map((r) => `<optgroup label="${esc(r)}">${projectList.filter((p) => p.root === r).map((p) =>
+    `<option value="${esc(p.path)}">${esc(p.name)}${p.path === r ? " (root folder)" : ""}</option>`).join("")}</optgroup>`).join("");
+  const fam = data?.sessions.find((s) => !s.hidden)?.path;
+  // the deepest folder that holds the newest session's folder
+  const pick = fam && projectList.filter((p) => fam === p.path || fam.startsWith(p.path + "/")).sort((a, b) => b.path.length - a.path.length)[0];
+  if (pick) sel.value = pick.path;
+  $("#nname").value = suggestName(projName());
   $("#ndlg").showModal();
 };
-$("#nproj").onchange = () => { $("#nname").value = suggestName($("#nproj").value); };
+const projName = () => projectList.find((p) => p.path === $("#nproj").value)?.name || "";
+$("#nproj").onchange = () => { $("#nname").value = suggestName(projName()); };
 $("#nno").onclick = () => $("#ndlg").close();
 $("#nform").onsubmit = async (e) => {
   e.preventDefault();
   const name = $("#nname").value.trim();
   try {
-    await post("/api/new", { project: $("#nproj").value, name, prompt: $("#nprompt").value, resume: $("#nresume").checked });
+    await post("/api/new", { path: $("#nproj").value, name, prompt: $("#nprompt").value, resume: $("#nresume").checked });
     $("#ndlg").close();
     toast(`Started ${name}`);
     await refresh();

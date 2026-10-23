@@ -14,6 +14,8 @@
 #   - PROJECTS_DIR: mounted read-only at the same path, because the host tmux
 #     server starts new sessions there. It provides the "New session" project
 #     list, each project's .claude/skills, and its git remote (issues link).
+#   - EXTRA_ROOTS (optional): more folders like PROJECTS_DIR, ":"-separated. Mount each one
+#     read-only at the same path in a docker-compose.override.yml (see README.md).
 #   - CLAUDE_DIR: ~/.claude of that user. skills/ adds personal skills to the menu.
 #     usage/limits.json (written by the Claude Code status line,
 #     ~/.claude/statusline.py) feeds the usage-limit bars. Both are optional.
@@ -55,6 +57,7 @@ services:
     environment:
       BASE_PATH: ${BASE_PATH:-/ai}
       PROJECTS_ROOT: ${PROJECTS_DIR:?set PROJECTS_DIR in .env}
+      EXTRA_ROOTS: ${EXTRA_ROOTS:-}
       TMUX_SOCKET: ${TMUX_SOCKET_DIR:?set TMUX_SOCKET_DIR in .env}/${TMUX_SOCKET_NAME:-default}
       USER_SKILLS: /claude/skills
       LIMITS_FILE: /claude/usage/limits.json

@@ -31,6 +31,8 @@ PORT = int(os.environ.get("PORT", "8000"))
 BASE = os.environ.get("BASE_PATH", "/ai").rstrip("/")
 TMUX_SOCKET = os.environ.get("TMUX_SOCKET", "/tmp/tmux-0/default")
 PROJECTS_ROOT = os.environ.get("PROJECTS_ROOT", "/root/projects")
+# Every folder new sessions can start in (or in one of its subfolders): PROJECTS_ROOT, then EXTRA_ROOTS (":"-separated).
+ROOTS = [r.rstrip("/") for r in [PROJECTS_ROOT, *os.environ.get("EXTRA_ROOTS", "").split(":")] if r.strip("/")]
 COOKIE = "aidash"
 WEB = Path(__file__).parent / "web"
 STATE_FILE = Path(os.environ.get("STATE_DIR", "/data")) / "state.json"
@@ -240,8 +242,9 @@ def family(project):
 
 
 def project_of(path):
-    if path.startswith(PROJECTS_ROOT + "/"):
-        return path[len(PROJECTS_ROOT) + 1:].split("/")[0]
+    for root in ROOTS:
+        if path.startswith(root + "/"):
+            return path[len(root) + 1:].split("/")[0]
     return path.rstrip("/").split("/")[-1] or "/"
 
 
@@ -450,10 +453,11 @@ USER_SKILLS = os.environ.get("USER_SKILLS", "/root/.claude/skills")
 
 
 def up_dirs(path):
-    """path and its parents, stopping at PROJECTS_ROOT (that's where Claude looks for .claude/)."""
+    """path and its parents up to the root it is in, root included (that's where Claude looks for .claude/)."""
     p = Path(path)
+    root = next((r for r in ROOTS if str(p) == r or str(p).startswith(r + "/")), None)
     out = []
-    while str(p).startswith(PROJECTS_ROOT + "/"):
+    while root and str(p).startswith(root):
         out.append(p)
         p = p.parent
     return out
@@ -726,15 +730,21 @@ def send_text(name, text, enter=True):
 
 
 def projects():
+    """Each root itself, then its subfolders."""
     out = []
-    for d in sorted(Path(PROJECTS_ROOT).iterdir(), key=lambda p: p.name.lower()):
-        if d.is_dir() and not d.name.startswith("."):
-            out.append({"name": d.name, "git": (d / ".git").exists()})
+    for root in ROOTS:
+        r = Path(root)
+        if not r.is_dir():
+            continue
+        out.append({"name": r.name, "path": root, "root": root, "git": (r / ".git").exists()})
+        for d in sorted(r.iterdir(), key=lambda p: p.name.lower()):
+            if d.is_dir() and not d.name.startswith("."):
+                out.append({"name": d.name, "path": str(d), "root": root, "git": (d / ".git").exists()})
     return out
 
 
-def new_session(project, name, resume, prompt):
-    if not any(p["name"] == project for p in projects()):
+def new_session(path, name, resume, prompt):
+    if not any(p["path"] == path for p in projects()):
         raise ValueError("unknown project")
     if not SESSION_NAME.match(name):
         raise ValueError("name: letters, digits, - and _ only (max 40)")
@@ -743,7 +753,7 @@ def new_session(project, name, resume, prompt):
     # "--" so a prompt that starts with "-" can't pass as a flag (--dangerously-skip-permissions).
     cmd = "claude" + (" --continue" if resume else "") + (" -- " + shlex.quote(prompt) if prompt else "")
     # Drop to a shell when Claude exits, so the session (and its scrollback) stays around.
-    tmux("new-session", "-d", "-s", name, "-x", "200", "-y", "50", "-c", f"{PROJECTS_ROOT}/{project}",
+    tmux("new-session", "-d", "-s", name, "-x", "200", "-y", "50", "-c", path,
          f"{CLAUDE_ENV} {cmd}; exec bash")
 
 
@@ -1075,7 +1085,7 @@ class Handler(BaseHTTPRequestHandler):
                 return reply(200, {"ok": True})
             if r == "/api/new":
                 name = str(body.get("name") or "").strip()
-                new_session(str(body.get("project") or ""), name,
+                new_session(str(body.get("path") or ""), name,
                             bool(body.get("resume")), str(body.get("prompt") or "").strip()[:4000])
                 return reply(200, {"ok": True, "name": name})
             if r == "/api/color":
