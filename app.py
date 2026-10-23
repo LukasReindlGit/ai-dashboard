@@ -117,8 +117,9 @@ def boot_time():
 
 
 def capture(target, lines=60):
-    """[(plain, html)] per line; html keeps the terminal colours as inline-styled spans."""
-    raw = tmux("capture-pane", "-p", "-e", "-J", "-t", target, "-S", f"-{lines}")
+    """[(plain, html)] per line; html keeps the terminal colours as inline-styled spans.
+    lines=None takes the pane's whole scrollback (tmux history-limit)."""
+    raw = tmux("capture-pane", "-p", "-e", "-J", "-t", target, "-S", "-" if lines is None else f"-{lines}")
     return ansi_lines(raw)
 
 
@@ -635,8 +636,13 @@ def prune_snapshots(sessions):
             drop_snapshot(f.stem)
 
 
+# Claude's fullscreen renderer draws on the alternate screen, which has no tmux scrollback, so the
+# dashboard's terminal view could only show the visible rows; the classic one keeps history.
+CLAUDE_ENV = 'PATH="$HOME/.local/bin:$PATH" CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1'
+
+
 def claude_cmd(sid):
-    return f'PATH="$HOME/.local/bin:$PATH" claude --resume {shlex.quote(sid)}; exec bash'
+    return f'{CLAUDE_ENV} claude --resume {shlex.quote(sid)}; exec bash'
 
 
 def sleep_session(s):
@@ -645,7 +651,7 @@ def sleep_session(s):
         SLEEP_DIR.mkdir(exist_ok=True)
         snap = {"created": s["created"], "sid": c["sid"], "cwd": c["cwd"], "at": int(time.time()),
                 "activity": s["activity"],
-                "mem": c["mem"], "cap": capture(s["target"], 400)}
+                "mem": c["mem"], "cap": capture(s["target"], None)}
         tmp = SLEEP_DIR / f"{s['name']}.tmp"
         tmp.write_text(json.dumps(snap))
         tmp.replace(SLEEP_DIR / f"{s['name']}.json")
@@ -738,7 +744,7 @@ def new_session(project, name, resume, prompt):
     cmd = "claude" + (" --continue" if resume else "") + (" -- " + shlex.quote(prompt) if prompt else "")
     # Drop to a shell when Claude exits, so the session (and its scrollback) stays around.
     tmux("new-session", "-d", "-s", name, "-x", "200", "-y", "50", "-c", f"{PROJECTS_ROOT}/{project}",
-         f'PATH="$HOME/.local/bin:$PATH" {cmd}; exec bash')
+         f"{CLAUDE_ENV} {cmd}; exec bash")
 
 
 def shot_list():
@@ -956,7 +962,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(404, '{"error":"no such session"}', "application/json")
                 created = int(tmux("display-message", "-p", "-t", f"={name}:", "#{session_created}").strip())
                 snap = load_snapshot(name, created)
-                cap = snap["cap"] if snap else capture(f"={name}:", 400)
+                cap = snap["cap"] if snap else capture(f"={name}:", None)
                 while cap and not cap[-1][0].strip():
                     cap.pop()
                 # Claude pins its input box to the bottom of a tall pane, so a near-empty
