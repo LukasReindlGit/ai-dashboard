@@ -727,6 +727,22 @@ def send_text(name, text, enter=True):
     if enter:
         time.sleep(0.15)  # let the TUI take the text before Enter submits it
         tmux("send-keys", "-t", target, "Enter")
+        if text.strip() in CLEAR_COMMANDS:
+            threading.Thread(target=clear_scrollback, args=(target,), daemon=True).start()
+
+
+# Claude's /clear wipes the screen but the old conversation stays in the tmux history,
+# so the terminal view would still show it; drop the history once Claude has redrawn.
+CLEAR_COMMANDS = {"/clear", "/reset", "/new"}
+
+
+def clear_scrollback(target):
+    for delay in (1, 2):
+        time.sleep(delay)
+        try:
+            tmux("clear-history", "-t", target)
+        except RuntimeError:
+            return
 
 
 def projects():
