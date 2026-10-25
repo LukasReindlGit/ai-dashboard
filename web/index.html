@@ -408,6 +408,12 @@
   .croninfo { color: var(--muted); font-size: 12px; margin: 14px 0 0; }
   .croninfo code { background: var(--idle-bg); border-radius: 4px; padding: 0 5px; }
   #jdlg { width: min(620px, calc(100vw - 32px)); }
+  #jdlg .seg { box-shadow: none; background: var(--idle-bg); align-self: flex-start; }
+  #jdlg .seg button { font-size: 13px; }
+  #jdlg:not(.skill) .jskill, #jdlg.skill .jcmd { display: none !important; }
+  .jskill { display: flex; flex-direction: column; gap: inherit; }
+  #jdlg .jskill .row select { flex: none; }
+  #kcmd { word-break: break-all; white-space: pre-wrap; margin-top: 4px; }
   .sd-body .row { display: flex; gap: 8px; }
   .sd-body .row > * { flex: 1; }
   .sd-body .row select { flex: 0 0 170px; }
@@ -482,6 +488,7 @@
     <button class="tbtn primary sv" id="newbtn">+ New session</button>
     <button class="tbtn primary hv" id="shotup" title="Upload an image (it isn't sent to a session)">+ Upload</button>
     <button class="tbtn cv" id="rawbtn" title="Edit the whole crontab as text">Edit raw</button>
+    <button class="tbtn cv" id="newskilljob" title="Run a Claude skill on a schedule">+ Skill job</button>
     <button class="tbtn primary cv" id="newjob">+ New job</button>
   </div>
   <div id="err"></div>
@@ -561,6 +568,25 @@
   <form id="jform">
     <div class="sd-head" id="jtitle">New cron job</div>
     <div class="sd-body">
+      <div class="seg" id="jkind" role="tablist"><button type="button" data-k="cmd" class="on">Shell command</button><button type="button" data-k="skill">Claude skill</button></div>
+      <div class="jskill">
+        <div class="row">
+          <label>Project<select id="kproj"></select></label>
+          <label>Skill<select id="kskill"></select></label>
+        </div>
+        <div class="hint" id="kdesc"></div>
+        <div class="row">
+          <label>Arguments <span class="hint">(optional)</span><input id="kargs" class="mono" autocomplete="off"></label>
+          <label>Model<select id="kmodel">
+            <option value="haiku">Haiku (cheap)</option><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="">Default</option>
+          </select></label>
+        </div>
+        <label>Permissions<select id="kperm">
+          <option value="dontAsk">Only tools the project's settings allow (dontAsk)</option>
+          <option value="auto">Auto: a classifier approves safe tool calls</option>
+          <option value="bypassPermissions">All tools, no checks (bypassPermissions)</option>
+        </select></label>
+      </div>
       <label>Description <span class="hint">(saved as the comment above the line)</span><textarea id="jdesc" rows="2" placeholder="What it does, how to switch it off, …"></textarea></label>
       <label>Schedule
         <div class="row">
@@ -580,7 +606,8 @@
         </div>
       </label>
       <div class="preview" id="jprev"></div>
-      <label>Command <span class="hint">(runs with /bin/sh, PATH=/usr/bin:/bin)</span><textarea id="jcmd" class="mono" rows="3" required placeholder="cd /root/projects/my-app &amp;&amp; ./scripts/job.sh"></textarea></label>
+      <label class="jcmd">Command <span class="hint">(runs with /bin/sh, PATH=/usr/bin:/bin)</span><textarea id="jcmd" class="mono" rows="3" required placeholder="cd /root/projects/my-app &amp;&amp; ./scripts/job.sh"></textarea></label>
+      <div class="jskill"><span class="hint">Command (built from the fields above; runs claude -p headless in the project folder)</span><div class="preview mono" id="kcmd"></div></div>
       <label>Log file <span class="hint">(optional, appends stdout+stderr: &gt;&gt; file 2&gt;&amp;1)</span><input id="jlog" class="mono" autocomplete="off" placeholder="/var/log/my-job.log"></label>
       <label class="check"><input type="checkbox" id="jon" checked> Enabled</label>
       <div class="err" id="jerr"></div>
@@ -633,6 +660,7 @@ const BASE = "{{BASE}}";
 const BUILD = "{{BUILD}}";
 const TOUCH = matchMedia("(pointer: coarse)").matches;  // phones: don't pop the keyboard up uninvited
 const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let data = null, kindFilter = "all", stateFilter = null, lastOk = 0, showHidden = false;
 
@@ -1215,7 +1243,7 @@ $("#newbtn").onclick = async () => {
   $("#nname").value = suggestName(projName());
   $("#ndlg").showModal();
 };
-const projName = () => projectList.find((p) => p.path === $("#nproj").value)?.name || "";
+const projName = (path = $("#nproj").value) => projectList.find((p) => p.path === path)?.name || "";
 $("#nproj").onchange = () => { $("#nname").value = suggestName(projName()); };
 $("#nno").onclick = () => $("#ndlg").close();
 $("#nform").onsubmit = async (e) => {
@@ -1488,7 +1516,10 @@ function fmtWhen(t) {
   if (d.toDateString() === today.toDateString()) return hm;
   return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) + " " + hm;
 }
-const jobTitle = (j) => j.description.split("\n")[0] || j.command.replace(LOG_RE, "").split(/\s*(?:&&|;)\s*/).pop().slice(0, 80);
+const jobTitle = (j) => {
+  const k = parseSkillJob(j.command.replace(LOG_RE, ""));
+  return j.description.split("\n")[0] || (k ? `${k.prompt}${k.model ? ` (${k.model})` : ""}` : j.command.replace(LOG_RE, "").split(/\s*(?:&&|;)\s*/).pop().slice(0, 80));
+};
 
 function cronCard(j, now) {
   const next = j.next.find((t) => t > now);
@@ -1596,10 +1627,77 @@ async function runJob(j) {
 }
 
 /* edit / create */
+// "Claude skill" jobs are a plain cron line in a fixed shape, so they can be read back for editing:
+//   cd <dir> && { echo "== $(date -Is)"; PATH=... claude -p '/<skill> args' --model m --permission-mode p </dev/null; }
+const SKILL_PATH = 'PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"';
+const SKILL_RE = /^cd (\S+|'[^']*') && \{ echo "== \$\(date -Is\)"; PATH=\S+ claude -p ('(?:[^']|'\\'')*')(?: --model (\S+))?(?: --permission-mode (\S+))? <\/dev\/null; \}$/;
+const shq = (v) => /^[\w@%+=:,./-]+$/.test(v) ? v : `'${v.replace(/'/g, `'\\''`)}'`;
+const unq = (v) => v.startsWith("'") ? v.slice(1, -1).replace(/'\\''/g, "'") : v;
+function parseSkillJob(cmd) {
+  const m = cmd.match(SKILL_RE);
+  if (!m) return null;
+  const prompt = unq(m[2]).replace(/\\%/g, "%"), [, skill, args] = prompt.match(/^\/(\S+)\s*(.*)$/) || [];
+  return { dir: unq(m[1]), prompt, skill, args: args || "", model: m[3] || "", perm: m[4] || "" };
+}
+function skillCommand() {
+  const skill = $("#kskill").value, args = $("#kargs").value.trim(), model = $("#kmodel").value, perm = $("#kperm").value;
+  if (!$("#kproj").value || !skill) return "";
+  const prompt = `/${skill}${args ? " " + args : ""}`.replace(/%/g, "\\%");
+  return `cd ${shq($("#kproj").value)} && { echo "== $(date -Is)"; ${SKILL_PATH} claude -p ${shq(prompt).replace(/^(?!')(.*)$/, "'$1'")}` +
+    `${model ? " --model " + model : ""}${perm ? " --permission-mode " + perm : ""} </dev/null; }`;
+}
+let skillsFor = {}, jobKind = "cmd", autoLog = "", autoDesc = "";
+function setKind(k) {
+  jobKind = k;
+  $("#jdlg").classList.toggle("skill", k === "skill");
+  $$("#jkind button").forEach((b) => b.classList.toggle("on", b.dataset.k === k));
+  $("#jcmd").required = k === "cmd";
+  if (k === "skill") loadSkillProjects();
+}
+async function loadSkillProjects() {
+  try {
+    projectList ||= (await (await fetch(BASE + "/api/projects", { cache: "no-store" })).json()).projects;
+  } catch { return toast("Could not load projects", true); }
+  const sel = $("#kproj"), keep = sel.value || sel.dataset.want, roots = [...new Set(projectList.map((p) => p.root))];
+  sel.innerHTML = roots.map((r) => `<optgroup label="${esc(r)}">${projectList.filter((p) => p.root === r).map((p) =>
+    `<option value="${esc(p.path)}">${esc(p.name)}${p.path === r ? " (root folder)" : ""}</option>`).join("")}</optgroup>`).join("");
+  if (keep && projectList.some((p) => p.path === keep)) sel.value = keep;
+  await loadSkills();
+}
+async function loadSkills() {
+  const path = $("#kproj").value, sel = $("#kskill");
+  if (!path) return;
+  try { skillsFor[path] ||= await getJSON("/api/skills?path=" + encodeURIComponent(path)); }
+  catch (e) { $("#kdesc").textContent = e.message; return; }
+  const sk = skillsFor[path], want = sel.dataset.want || sel.value;
+  const opts = (list) => list.map((x) => `<option value="${esc(x.name)}">/${esc(x.name)}</option>`).join("");
+  sel.innerHTML = (sk.project.length ? `<optgroup label="This project">${opts(sk.project)}</optgroup>` : "") +
+    (sk.user.length ? `<optgroup label="Personal">${opts(sk.user)}</optgroup>` : "");
+  if (want && [...sk.project, ...sk.user].some((x) => x.name === want)) sel.value = want;
+  delete sel.dataset.want;
+  skillChanged();
+}
+function skillChanged() {
+  const sk = skillsFor[$("#kproj").value], x = sk && [...sk.project, ...sk.user].find((y) => y.name === $("#kskill").value);
+  $("#kdesc").textContent = x ? x.desc : "";
+  $("#kargs").placeholder = x?.hint || "";
+  const proj = projName($("#kproj").value), skill = $("#kskill").value;
+  // fill log and description while they still hold what we filled in last (or nothing)
+  const log = skill ? `/var/log/claude-${proj}-${skill}.log`.replace(/[^\w./-]+/g, "-") : "";
+  if (!$("#jlog").value || $("#jlog").value === autoLog) $("#jlog").value = autoLog = log;
+  const model = $("#kmodel").value, desc = skill ? `/${skill} in ${proj}${model ? ` (${model})` : ""}` : "";
+  if (!$("#jdesc").value || $("#jdesc").value === autoDesc) $("#jdesc").value = autoDesc = desc;
+  $("#kcmd").textContent = skillCommand() || "Pick a project and a skill.";
+}
+$$("#jkind button").forEach((b) => (b.onclick = () => setKind(b.dataset.k)));
+$("#kproj").onchange = loadSkills;
+$("#kskill").onchange = $("#kmodel").onchange = $("#kperm").onchange = skillChanged;
+$("#kargs").oninput = skillChanged;
+
 let editing = null, prevTimer = null;
-function editJob(j) {
+function editJob(j, kind) {
   editing = j && j.id != null ? j : null;
-  const cmd = j?.command || "", log = cmd.match(LOG_RE)?.[1] || "";
+  const cmd = j?.command || "", log = cmd.match(LOG_RE)?.[1] || "", k = parseSkillJob(cmd.replace(LOG_RE, ""));
   $("#jtitle").textContent = editing ? "Edit cron job" : "New cron job";
   $("#jgo").textContent = editing ? "Save" : "Create job";
   $("#jdesc").value = j?.description || "";
@@ -1608,9 +1706,17 @@ function editJob(j) {
   $("#jlog").value = log;
   $("#jon").checked = j ? j.enabled : true;
   $("#jpreset").value = ""; $("#jerr").textContent = "";
+  autoLog = log; autoDesc = j?.description || "";
+  $("#kproj").dataset.want = k?.dir || $("#kproj").value || "";
+  $("#kskill").dataset.want = k?.skill || "";
+  $("#kargs").value = k?.args || "";
+  $("#kmodel").value = k ? k.model : "haiku";
+  $("#kperm").value = k?.perm || "dontAsk";
+  $("#kproj").value = ""; $("#kcmd").textContent = "";
+  setKind(k ? "skill" : editing ? "cmd" : kind || "cmd");
   $("#jdlg").showModal();
   preview();
-  if (!TOUCH) (editing ? $("#jcmd") : $("#jdesc")).focus();
+  if (!TOUCH && jobKind === "cmd") (editing ? $("#jcmd") : $("#jdesc")).focus();
 }
 async function preview() {
   const s = $("#jsched").value.trim(), el = $("#jprev");
@@ -1626,10 +1732,13 @@ $("#jsched").oninput = () => { clearTimeout(prevTimer); prevTimer = setTimeout(p
 $("#jpreset").onchange = () => { if ($("#jpreset").value) { $("#jsched").value = $("#jpreset").value; preview(); } };
 $("#jno").onclick = () => $("#jdlg").close();
 $("#newjob").onclick = () => editJob(null);
+$("#newskilljob").onclick = () => editJob(null, "skill");
 $("#jform").onsubmit = async (e) => {
   e.preventDefault();
   const log = $("#jlog").value.trim();
-  const command = $("#jcmd").value.replace(/\s*\n\s*/g, " ").trim() + (log ? ` >> ${log} 2>&1` : "");
+  const base = jobKind === "skill" ? skillCommand() : $("#jcmd").value.replace(/\s*\n\s*/g, " ").trim();
+  if (!base) { $("#jerr").textContent = "Pick a project and a skill."; return; }
+  const command = base + (log ? ` >> ${log} 2>&1` : "");
   const body = { schedule: $("#jsched").value, command, description: $("#jdesc").value, enabled: $("#jon").checked };
   try {
     await post("/api/cron/" + (editing ? "update" : "create"), { rev: cron.rev, ...(editing ? { id: editing.id, raw: editing.raw } : {}), ...body });

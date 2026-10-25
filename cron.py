@@ -239,11 +239,12 @@ def env_of(blocks):
 # ---------------------------------------------------------------- run history & logs
 
 def project_of(cmd):
-    """The first project folder the command mentions (absolute or ~/ path), if any."""
+    """The first project folder the command mentions (absolute or ~/ path), if any;
+    a root folder itself counts as the project named after it."""
     for root in ROOTS:
-        m = re.search(rf"(?:{re.escape(root)}|~/{re.escape(Path(root).name)})/([^/\s;&|>]+)", cmd)
+        m = re.search(rf"(?:{re.escape(root)}|~/{re.escape(Path(root).name)})(?:/([^/\s;&|>'\"]+))?(?=[/\s;&|>'\"]|$)", cmd)
         if m:
-            return m.group(1)
+            return m.group(1) or Path(root).name
     return None
 
 

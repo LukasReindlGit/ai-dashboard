@@ -980,6 +980,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, hit[0].read_bytes(), hit[1], cache="private, max-age=604800, immutable")
         if r == "/api/projects":
             return self.send(200, json.dumps({"projects": projects()}), "application/json")
+        if r == "/api/skills":  # the skills a Claude session in that folder sees (cron "Claude skill" jobs)
+            path = (urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("path") or [""])[0]
+            if not any(p["path"] == path for p in projects()):
+                return self.send(404, '{"error":"unknown project"}', "application/json")
+            return self.send(200, json.dumps(skills_for(path)), "application/json")
         if r == "/api/pane":
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             name = (q.get("s") or [""])[0]

@@ -176,8 +176,9 @@ each start, so restart the container after you change `skill/`. A `SKILL.md` wit
 The **Cron jobs** tab (`#cron`) edits `CRON_USER`'s crontab in the host spool. This
 requires `RUN_AS=0:0`, because the spool directory is closed to other users.
 
-- Jobs are grouped by the first `PROJECTS_DIR/<project>` (or `~/projects/<project>`) path in their command. Each card shows the schedule in words, the next run, the last run (from `CRON[…]: (user) CMD (…)` lines in `/var/log/syslog`) and the log file.
+- Jobs are grouped by the first `PROJECTS_DIR/<project>` (or `~/projects/<project>`) path in their command, or by a root folder that the command names itself. Each card shows the schedule in words, the next run, the last run (from `CRON[…]: (user) CMD (…)` lines in `/var/log/syslog`) and the log file.
 - The form has schedule presets, a live preview of the next runs, and an optional log file that is appended as `>> file 2>&1`. **Edit raw** opens the whole file, for example to edit `VAR=value` lines.
+- **+ Skill job** (or **Claude skill** in the form) schedules a Claude skill or command: pick the project folder, the skill (the project's own and your personal ones), arguments, model (Haiku by default) and permission mode. It writes an ordinary cron line, `cd <project> && { echo "== <date>"; claude -p '/<skill> <args>' --model … --permission-mode … </dev/null; }`, logging to `/var/log/claude-<project>-<skill>.log`, and **Edit** reads such a line back into these fields. With `dontAsk`, the default, only the tools that the project's settings allow can run.
 - **Run now** starts the job in a tmux session `cron-<project>` with cron's minimal environment, and follows its log. **Log** shows the last 200 lines. Only files under `/var/log` can be shown.
 
 The file is kept close to how `crontab -e` leaves it. A job is its line plus the comment
