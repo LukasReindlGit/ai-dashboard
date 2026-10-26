@@ -54,6 +54,7 @@
     </div>
     {{ERROR}}
     <form method="post" action="{{BASE}}/login">
+      <input type="hidden" name="next" value="{{NEXT}}">
       <label for="pw">Password</label>
       <input id="pw" name="password" type="password" autocomplete="current-password" autofocus required>
       <label for="code">Authenticator code</label>

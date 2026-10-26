@@ -812,7 +812,7 @@ async function killSession(s) {
     toast(`Ended ${s.name}`); refresh();
   } catch (e) { toast(e.message, true); }
 }
-function afterAction() { setTimeout(loadPane, 400); setTimeout(refresh, 900); }
+function afterAction() { for (const t of [300, 900, 1800]) setTimeout(loadPane, t); setTimeout(refresh, 900); }
 
 try { const t = localStorage.getItem("aidash-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
 $("#theme").onclick = () => {
@@ -1100,19 +1100,34 @@ document.querySelectorAll("#kind button").forEach((b) => b.onclick = () => {
 $("#q").oninput = () => (view === "cron" ? renderCron() : view === "shots" ? renderShots() : render());
 
 /* ---- full output modal ---- */
-let paneName = null, paneTimer = null, follow = true;
+let paneName = null, paneTimer = null, follow = true, paneHtml = "";
+function setFollow(on) { follow = on; $("#dfollow").textContent = on ? "Following" : "Paused"; }
 async function loadPane() {
-  if (!paneName) return;
-  const r = await fetch(BASE + "/api/pane?s=" + encodeURIComponent(paneName), { cache: "no-store" });
-  const j = await r.json();
-  const el = $("#dbody");
-  if (j.html) el.innerHTML = j.html.join("\n");  // escaped and colourised server-side
-  else el.textContent = j.error || "error";
+  const name = paneName;
+  if (!name) return;
+  let j;
+  try { j = await (await fetch(BASE + "/api/pane?s=" + encodeURIComponent(name), { cache: "no-store" })).json(); }
+  catch { return; }  // offline for a moment: keep what's shown, the next poll retries
+  if (name !== paneName) return;
+  const el = $("#dbody"), html = j.html ? j.html.join("\n") : esc(j.error || "error");  // escaped and colourised server-side
+  // Only touch the DOM when something changed, and not while you're selecting text in it (it would drop the selection).
+  const sel = getSelection();
+  if (html === paneHtml || (!sel.isCollapsed && el.contains(sel.anchorNode))) return;
+  paneHtml = html; el.innerHTML = html;
   if (follow) el.scrollTop = el.scrollHeight;
 }
-function openPane(name) {
-  const s = data.sessions.find((x) => x.name === name);
-  paneName = name; follow = true; $("#dfollow").textContent = "Following";
+/* The terminal has its own URL, BASE/t/<session>: a link opens it, Back closes it, a reload keeps it open. */
+const paneOfPath = () => location.pathname.startsWith(BASE + "/t/") ? decodeURIComponent(location.pathname.slice(BASE.length + 3)) : null;
+let panePushed = false;  // we pushed the /t/ entry ourselves, so closing can go Back to the list
+function openPane(name, fromUrl) {
+  if (paneName && paneName !== name) saveDraft();
+  const s = data?.sessions.find((x) => x.name === name);
+  paneName = name; paneHtml = ""; setFollow(true);
+  if (!fromUrl && paneOfPath() !== name) {
+    const url = BASE + "/t/" + encodeURIComponent(name) + location.hash;
+    if (paneOfPath()) history.replaceState(null, "", url); else { history.pushState(null, "", url); panePushed = true; }
+  }
+  document.title = `${name} · AI Ops`;
   $("#dtitle").textContent = name;
   $("#dsub").textContent = s ? `${s.project} · ${s.label}` : "";
   $("#dbody").textContent = "loading…";
@@ -1120,18 +1135,33 @@ function openPane(name) {
   $("#dgit").style.display = s?.issues_url ? "" : "none";
   if (s?.issues_url) $("#dgit").href = s.issues_url;
   updatePaneShots(); hidePip();
-  $("#dlg").showModal();
-  if (!TOUCH) $("#msg").focus();
+  loadDraft();
+  if (!$("#dlg").open) $("#dlg").showModal();
+  if (!TOUCH) { msg.focus(); msg.setSelectionRange(msg.value.length, msg.value.length); }
   loadPane();
-  paneTimer = setInterval(loadPane, 3000);
+  clearInterval(paneTimer); paneTimer = setInterval(loadPane, 2000);
 }
 $("#dclose").onclick = () => $("#dlg").close();
-$("#dlg").addEventListener("close", () => { hidePip(); stopDictation(); clearInterval(paneTimer); paneName = null; closeMenu(); document.body.appendChild($("#menu")); });
+$("#dlg").addEventListener("close", () => {
+  stopDictation(); saveDraft(); msg.value = ""; grow(); hidePip(); clearInterval(paneTimer); paneName = null; closeMenu(); document.body.appendChild($("#menu"));
+  document.title = "AI Ops";
+  if (paneOfPath()) {
+    if (panePushed) history.back(); else history.replaceState(null, "", BASE + "/" + location.hash);
+  }
+  panePushed = false;
+});
+// Esc means "interrupt" to a Claude user; don't let it close the terminal while you're writing.
+$("#dlg").addEventListener("cancel", (e) => { if (msg.value.trim()) e.preventDefault(); });
+addEventListener("popstate", () => {
+  const name = paneOfPath();
+  if (name) { if (name !== paneName) openPane(name, true); }
+  else if ($("#dlg").open) { panePushed = false; $("#dlg").close(); }
+});
 $("#dcmds").onclick = (e) => { e.stopPropagation(); const s = byName(paneName); if (s) openMenu(e.currentTarget, commandItems(s)); };
 $("#dcmds").dataset.menu = "";
 $("#dgiticon").innerHTML = GIT_SVG; $("#dgiticon").style.display = "inline-flex";
 document.querySelectorAll("#keys button").forEach((b) => b.onclick = async () => {
-  try { await post("/api/keys", { s: paneName, keys: [b.dataset.k] }); follow = true; afterAction(); }
+  try { await post("/api/keys", { s: paneName, keys: [b.dataset.k] }); setFollow(true); afterAction(); }
   catch (e) { toast(e.message, true); }
 });
 const msg = $("#msg");
@@ -1140,22 +1170,64 @@ const grow = () => {
   msg.style.height = "auto";
   msg.style.height = Math.min(msg.scrollHeight + 2, innerHeight * 0.45) + "px";
 };
-msg.addEventListener("input", grow);
+/* Drafts are kept per session (switching sessions, closing the terminal or reloading doesn't lose them),
+   and sent messages go into a shell-like history: ↑/↓ in the box when the caret is on its first/last line. */
+const DRAFTS = "aidash-drafts", SENT = "aidash-sent";
+const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+let sent = stored(SENT, []), sentAt = -1, sentDraft = "";
+function saveDraft() {
+  if (!paneName) return;
+  const d = stored(DRAFTS, {});
+  if (msg.value.trim()) d[paneName] = msg.value; else delete d[paneName];
+  store(DRAFTS, d);
+}
+function loadDraft() { msg.value = stored(DRAFTS, {})[paneName] || ""; sentAt = -1; grow(); }
+let draftTimer;
+msg.addEventListener("input", () => { grow(); sentAt = -1; clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 400); });
+addEventListener("pagehide", saveDraft);
+function recall(step) {
+  const i = sentAt + step;
+  if (i < -1 || i >= sent.length) return false;
+  if (sentAt === -1) sentDraft = msg.value;
+  sentAt = i;
+  msg.value = i === -1 ? sentDraft : sent[sent.length - 1 - i];
+  grow(); msg.setSelectionRange(msg.value.length, msg.value.length);
+  return true;
+}
 msg.addEventListener("keydown", (e) => {
+  if (e.isComposing) return;
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !(e.altKey || e.shiftKey || e.ctrlKey || e.metaKey)) {
+    const up = e.key === "ArrowUp", pos = msg.selectionStart;
+    const edge = msg.selectionStart === msg.selectionEnd &&
+      (up ? !msg.value.slice(0, pos).includes("\n") : !msg.value.slice(pos).includes("\n"));
+    // ↑ only starts browsing from an empty box, so arrowing through a long draft never replaces it
+    if (edge && (sentAt !== -1 || (up && !msg.value)) && recall(up ? 1 : -1)) e.preventDefault();
+    return;
+  }
   // Desktop: Enter sends, Shift+Enter is a new line. Phones: the keyboard's Enter is a new line,
   // so messages can be structured; the Send button sends. Ctrl/Cmd+Enter sends on both.
-  if (e.key !== "Enter" || e.isComposing) return;
+  if (e.key !== "Enter") return;
   if (e.ctrlKey || e.metaKey || (!TOUCH && !e.shiftKey)) { e.preventDefault(); $("#sendf").requestSubmit(); }
 });
-if (!TOUCH) msg.placeholder = "Type or dictate… Enter sends, Shift+Enter for a new line";
+if (!TOUCH) msg.placeholder = "Type or dictate… Enter sends, Shift+Enter new line, ↑ last message";
+let sending = false;
 $("#sendf").onsubmit = async (e) => {
   e.preventDefault();
-  const text = msg.value;
-  if (!paneName) return;
+  if (!paneName || sending) return;  // a second Enter while the first is on its way would send twice
+  const text = msg.value, name = paneName, send = $("#sendf [type=submit]");
+  // Clear right away, so what you type next isn't wiped when the request returns; put it back if it fails.
+  sending = true; send.disabled = true; stopDictation();
+  msg.value = ""; grow(); sentAt = -1;
   try {
-    await post("/api/send", { s: paneName, text, enter: true });
-    stopDictation(); msg.value = ""; grow(); follow = true; $("#dfollow").textContent = "Following"; afterAction();
-  } catch (err) { toast(err.message, true); }
+    await post("/api/send", { s: name, text, enter: true });
+    if (text.trim() && sent[sent.length - 1] !== text) { sent = [...sent, text].slice(-50); store(SENT, sent); }
+    if (paneName === name) saveDraft();
+    setFollow(true); afterAction();
+  } catch (err) {
+    if (paneName === name && !msg.value) { msg.value = text; grow(); }
+    toast(err.message, true);
+  } finally { sending = false; send.disabled = false; }
 };
 
 /* ---- dictation: the browser's built-in speech recognition (free, no server).
@@ -1261,10 +1333,11 @@ $("#nform").onsubmit = async (e) => {
     openPane(name);
   } catch (err) { $("#nerr").textContent = err.message; }
 };
-$("#dfollow").onclick = () => { follow = !follow; $("#dfollow").textContent = follow ? "Following" : "Paused"; };
+$("#dfollow").onclick = () => { setFollow(!follow); if (follow) $("#dbody").scrollTop = $("#dbody").scrollHeight; };
+// Scrolling up pauses following; scrolling back down to the end resumes it (phones have no Following button).
 $("#dbody").addEventListener("scroll", (e) => {
   const el = e.target, atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 30;
-  if (!atBottom && follow) { follow = false; $("#dfollow").textContent = "Paused"; }
+  if (atBottom !== follow) setFollow(atBottom);
 });
 
 /* ---- screenshots: images sessions share (the dashboard-screenshots skill that the server installs into
@@ -1495,7 +1568,7 @@ function setView(v) {
   document.body.classList.add("v-" + v);
   document.querySelectorAll("#view button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
   $("#q").placeholder = { cron: "Filter jobs…", shots: "Filter screenshots…" }[v] || "Filter sessions or projects…";
-  history.replaceState(null, "", v === "sessions" ? location.pathname : "#" + v);
+  history.replaceState(null, "", location.pathname + (v === "sessions" ? "" : "#" + v));
   if (v === "cron") loadCron();
   if (v === "shots") renderShots();
 }
@@ -1790,7 +1863,7 @@ if (viewOfHash() !== "sessions") setView(viewOfHash());
 addEventListener("hashchange", () => setView(viewOfHash()));
 setInterval(() => { if (view === "cron" && !document.hidden && !document.querySelector("dialog[open]")) {
   if (Date.now() - cronAt > 30000) loadCron(); else renderCron(); } }, 5000);
-refresh();
+refresh().then(() => { const name = paneOfPath(); if (name) openPane(name, true); });
 setInterval(() => { if (!document.hidden) refresh(); }, 5000);
 setInterval(tick, 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

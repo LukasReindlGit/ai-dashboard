@@ -135,7 +135,7 @@ Sessions are grouped by project family: the pane's folder under `PROJECTS_DIR`, 
 
 Actions on a card:
 
-- **Open** shows the terminal. On desktop Enter sends and Shift+Enter adds a new line; on phones Enter adds a new line and the Send button sends, and multi-line messages are sent as a single paste.
+- **Open** shows the terminal. On desktop Enter sends and Shift+Enter adds a new line; on phones Enter adds a new line and the Send button sends, and multi-line messages are sent as a single paste. Each terminal has its own URL (`<BASE_PATH>/t/<session>`), so you can bookmark or share it, Back closes it and a reload keeps it open. Unsent text is kept per session, ↑ in an empty box recalls your earlier messages, and Esc doesn't close the terminal while you're writing.
 - **Commands ▾ / ⋯** run quick commands (`/clear`, `/compact`, `/model …`, `/usage`, …) and, for Claude sessions, skills. The skills come from the project's `.claude/skills` and `.claude/commands` (from the session's folder up to `PROJECTS_DIR`) and from your personal `~/.claude/skills`. You can add arguments in the confirmation box. The quick commands are `COMMANDS` in `web/index.html`.
 - **GitHub icon** opens the repository's issues, based on the `origin` remote. SSH host aliases such as `github-myorg` are mapped to github.com.
 - **Hide** removes a session from the board while it keeps running. A hidden session is identified by its name and creation time, so a new session with the same name shows up again.

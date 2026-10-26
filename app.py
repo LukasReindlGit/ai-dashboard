@@ -712,6 +712,14 @@ def sleeper():
             print(f"sleeper: {e}", flush=True)
 
 
+def safe_next(url):
+    """Where to go after the login: a terminal URL of this dashboard, else its start page (no open redirect)."""
+    path = urllib.parse.urlsplit(url).path
+    if path.startswith(f"{BASE}/t/") and re.fullmatch(r"[\w%.~-]+", path[len(BASE) + 3:]):
+        return path
+    return f"{BASE}/"
+
+
 def session_names():
     return tmux("list-sessions", "-F", "#{session_name}").split()
 
@@ -889,9 +897,10 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return path[len(BASE):] or "/"
 
-    def login_page(self, error=""):
+    def login_page(self, error="", next_url=""):
         msg = f'<div class="err">{html.escape(error)}</div>' if error else ""
-        self.send(200 if not error else 401, LOGIN_HTML.replace("{{BASE}}", BASE).replace("{{ERROR}}", msg))
+        page = LOGIN_HTML.replace("{{BASE}}", BASE).replace("{{ERROR}}", msg)
+        self.send(200 if not error else 401, page.replace("{{NEXT}}", html.escape(safe_next(next_url or self.path))))
 
     def session_cookie(self, ip):
         return ("Set-Cookie", f"{COOKIE}={auth.make_token(ip)}; Path={BASE}/; Max-Age={auth.SESSION_TTL}; "
@@ -954,7 +963,7 @@ class Handler(BaseHTTPRequestHandler):
             if r.startswith("/api/"):
                 return self.send(401, '{"error":"login"}', "application/json")
             return self.login_page()
-        if r == "/":
+        if r == "/" or r.startswith("/t/"):  # /t/<session>: the dashboard with that session's terminal open
             nonce = secrets.token_urlsafe(16)
             page = DASH_HTML.replace("{{BASE}}", BASE).replace("{{BUILD}}", BUILD).replace("{{COLOR}}", get_color()).replace("<script>", f'<script nonce="{nonce}">', 1)
             return self.send(200, page, nonce=nonce)
@@ -1021,12 +1030,13 @@ class Handler(BaseHTTPRequestHandler):
         form = urllib.parse.parse_qs(self.body(4096).decode(errors="replace"))
         pw = (form.get("password") or [""])[0]
         code = (form.get("code") or [""])[0]
+        next_url = safe_next((form.get("next") or [""])[0])
         if auth.password_ok(pw) and auth.totp_ok(code):
             auth.clear_fails(ip)
-            return self.redirect(f"{BASE}/", [self.session_cookie(ip)])
+            return self.redirect(next_url, [self.session_cookie(ip)])
         auth.record_fail(ip)
         time.sleep(1)
-        return self.login_page("Wrong password or code.")
+        return self.login_page("Wrong password or code.", next_url)
 
     def setup_post(self):
         if not auth.needs_setup():
