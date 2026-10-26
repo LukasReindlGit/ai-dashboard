@@ -527,7 +527,7 @@
         <button data-k="C-c">Ctrl-C</button>
       </div>
       <form class="sendrow" id="sendf">
-        <textarea id="msg" rows="1" placeholder="Type or dictate… Enter for a new line, Ctrl+Enter sends"></textarea>
+        <textarea id="msg" rows="1" placeholder="Type or dictate… Enter for a new line, Send to send"></textarea>
         <div class="sendbtns">
           <button type="button" class="ghost" id="attach" title="Attach an image (you can also paste or drop one)" aria-label="Attach an image">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
@@ -1142,9 +1142,12 @@ const grow = () => {
 };
 msg.addEventListener("input", grow);
 msg.addEventListener("keydown", (e) => {
-  // Enter is a plain new line, so messages can be structured; Ctrl/Cmd+Enter or the Send button sends.
-  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); $("#sendf").requestSubmit(); }
+  // Desktop: Enter sends, Shift+Enter is a new line. Phones: the keyboard's Enter is a new line,
+  // so messages can be structured; the Send button sends. Ctrl/Cmd+Enter sends on both.
+  if (e.key !== "Enter" || e.isComposing) return;
+  if (e.ctrlKey || e.metaKey || (!TOUCH && !e.shiftKey)) { e.preventDefault(); $("#sendf").requestSubmit(); }
 });
+if (!TOUCH) msg.placeholder = "Type or dictate… Enter sends, Shift+Enter for a new line";
 $("#sendf").onsubmit = async (e) => {
   e.preventDefault();
   const text = msg.value;
