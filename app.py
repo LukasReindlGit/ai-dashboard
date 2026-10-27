@@ -440,6 +440,28 @@ def read_ram():
             "swap_total": info.get("SwapTotal", 0), "swap_free": info.get("SwapFree", 0)}
 
 
+_cpu_prev = {"t": None, "pct": None}
+_cpu_lock = threading.Lock()
+
+
+def read_cpu():
+    """Host CPU busy % since the previous reading (/proc/stat isn't namespaced, so it's the host's).
+    Readings closer than 2 s apart reuse the last value, so several open tabs don't shrink the window."""
+    with open("/proc/stat") as f:
+        v = [int(x) for x in f.readline().split()[1:]]
+    idle, total = v[3] + v[4], sum(v[:8])  # idle + iowait; guest time is already counted in user
+    now = time.monotonic()
+    with _cpu_lock:
+        prev = _cpu_prev["t"]
+        if prev is None or now - prev[0] >= 2:
+            if prev and total > prev[2]:
+                _cpu_prev["pct"] = 100 * (1 - (idle - prev[1]) / (total - prev[2]))
+            _cpu_prev["t"] = (now, idle, total)
+        pct = _cpu_prev["pct"]
+    load = [float(x) for x in open("/proc/loadavg").read().split()[:3]]
+    return {"pct": pct, "load": load, "cores": os.cpu_count() or 1}
+
+
 def read_limits():
     """Usage limits as last saved by the Claude Code status line (~/.claude/statusline.py)."""
     try:
@@ -975,6 +997,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:  # tmux server gone, socket missing, ...
                 data = {"ok": False, "now": int(time.time()), "error": str(e), "sessions": [], "limits": read_limits()}
             data["ram"] = read_ram()
+            data["cpu"] = read_cpu()
             data["shots_rev"] = shots.rev()
             data["build"] = BUILD
             return self.send(200, json.dumps(data), "application/json")

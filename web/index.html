@@ -1021,9 +1021,19 @@ function ramMeter() {
     <b>${Math.round(pct)}%</b><small>${GB(r.available)} free</small>
   </div>`;
 }
+function cpuMeter() {
+  const c = data?.cpu;
+  if (!c || c.pct == null) return "";
+  const pct = c.pct, level = pct >= 90 ? "crit" : pct >= 75 ? "warn" : "";
+  return `<div class="lim ram ${level}" title="Server CPU: ${pct.toFixed(0)}% busy across ${c.cores} cores · load ${c.load.map((x) => x.toFixed(2)).join(" / ")} (1 / 5 / 15 min)">
+    <span>CPU</span>
+    <div class="ltrack"><div class="lfill" style="width:${Math.min(100, pct)}%"></div></div>
+    <b>${Math.round(pct)}%</b><small>load ${c.load[0].toFixed(1)}</small>
+  </div>`;
+}
 function renderLimits() {
   const L = data?.limits, rl = L?.rate_limits, el = $("#limits");
-  if (!rl) { el.title = ""; el.innerHTML = ramMeter(); return; }
+  if (!rl) { el.title = ""; el.innerHTML = ramMeter() + cpuMeter(); return; }
   const now = data.now, age = now - L.updated;
   const fmtReset = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
   el.classList.toggle("stale", age > 3600);
@@ -1044,7 +1054,7 @@ function renderLimits() {
       <div class="ltrack"><div class="lfill" style="width:${Math.min(100, pct)}%"></div>${elapsed != null ? `<i class="lpace" style="left:${elapsed}%"></i>` : ""}</div>
       <b>${Math.round(pct)}%</b>${at ? `<small>${ago(at - now)}</small>` : ""}
     </div>`;
-  }).join("") + ramMeter();
+  }).join("") + ramMeter() + cpuMeter();
 }
 
 const STARRED = "\u2605starred";  // group key of the starred section (not a folder name)
