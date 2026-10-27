@@ -421,9 +421,10 @@ def collect():
             "mem": claude["mem"] if claude else None,
         })
     prune_snapshots(out)
-    hidden = hidden_keys(out)
+    hidden, starred = marked_keys(out, "hidden"), marked_keys(out, "starred")
     for x in out:
         x["hidden"] = (x["name"], x["created"]) in hidden
+        x["starred"] = (x["name"], x["created"]) in starred
     order = {"attention": 0, "working": 1, "waiting": 2, "limit": 3, "idle": 4, "done": 5}
     out.sort(key=lambda x: (x["family"], order.get(x["state"], 9), x["name"]))
     return out
@@ -571,24 +572,25 @@ def save_state(st):
     tmp.replace(STATE_FILE)
 
 
-def hidden_keys(sessions):
-    """Hidden = (name, created), so a new session that reuses a name shows up again."""
+def marked_keys(sessions, mark):
+    """Hidden / starred = (name, created), so a new session that reuses a name starts unmarked."""
     with STATE_LOCK:
         st = load_state()
         live = {(s["name"], s["created"]) for s in sessions}
-        keep = [h for h in st["hidden"] if (h["name"], h["created"]) in live]
-        if keep != st["hidden"]:
-            st["hidden"] = keep
+        old = st.get(mark, [])
+        keep = [h for h in old if (h["name"], h["created"]) in live]
+        if keep != old:
+            st[mark] = keep
             save_state(st)
         return {(h["name"], h["created"]) for h in keep}
 
 
-def set_hidden(name, created, hide):
+def set_marked(mark, name, created, on):
     with STATE_LOCK:
         st = load_state()
-        st["hidden"] = [h for h in st["hidden"] if (h["name"], h["created"]) != (name, created)]
-        if hide:
-            st["hidden"].append({"name": name, "created": created})
+        st[mark] = [h for h in st.get(mark, []) if (h["name"], h["created"]) != (name, created)]
+        if on:
+            st[mark].append({"name": name, "created": created})
         save_state(st)
 
 
@@ -1144,7 +1146,9 @@ class Handler(BaseHTTPRequestHandler):
                     return reply(400, {"error": "key not allowed"})
                 tmux("send-keys", "-t", f"={name}:", *keys)
             elif r == "/api/hide":
-                set_hidden(name, int(body.get("created") or 0), bool(body.get("hidden", True)))
+                set_marked("hidden", name, int(body.get("created") or 0), bool(body.get("hidden", True)))
+            elif r == "/api/star":
+                set_marked("starred", name, int(body.get("created") or 0), bool(body.get("starred", True)))
             elif r == "/api/kill":
                 tmux("kill-session", "-t", f"={name}")
                 drop_snapshot(name)

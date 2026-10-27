@@ -130,6 +130,11 @@
   .chead .cname:hover { text-decoration: underline; }
   .card.collapsed { align-self: start; }
   .card.collapsed .cbody { display: none; }
+  .star { margin: 1px -4px 0 auto; background: none; border: 0; padding: 0 2px; font-size: 18px; line-height: 1; cursor: pointer; color: var(--muted); opacity: .5; }
+  .star:hover { opacity: 1; }
+  .star.on { color: var(--warn-dot); opacity: 1; }
+  .star + .badge { margin-left: 0; }
+  .group.starred > h2 .ico { color: var(--warn-dot); }
   .group h2 .count { background: var(--idle-bg); color: var(--muted); border-radius: 10px; padding: 0 8px; font-size: 11px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; }
   .card {
@@ -788,6 +793,7 @@ function cardMenu(anchor, name) {
     { label: "Open terminal", hint: "type & watch", run: () => openPane(name) },
     ...commandItems(s),
     { sep: true },
+    { label: s.starred ? "Unstar" : "Star", hint: s.starred ? "" : "pin to the top", run: () => setStarred(s, !s.starred) },
     s.hidden
       ? { label: "Show on dashboard again", run: () => setHidden(s, false) }
       : { label: "Hide from dashboard", hint: "keeps running", run: () => setHidden(s, true) },
@@ -799,6 +805,12 @@ async function setHidden(s, hidden) {
     await post("/api/hide", { s: s.name, created: s.created, hidden });
     s.hidden = hidden; render();
     toast(hidden ? `Hid ${s.name}. Use “Hidden” to see it again.` : `${s.name} is visible again`);
+  } catch (e) { toast(e.message, true); }
+}
+async function setStarred(s, starred) {
+  try {
+    await post("/api/star", { s: s.name, created: s.created, starred });
+    s.starred = starred; render();
   } catch (e) { toast(e.message, true); }
 }
 async function killSession(s) {
@@ -970,6 +982,7 @@ function card(s, now) {
         <div class="cname" data-collapse="${esc(s.name)}" title="Collapse / expand">${esc(s.name)}</div>
         <div class="csub"><span class="pill">${esc(s.project)}</span>${s.hidden ? '<span class="pill hid">hidden</span>' : ""}${s.kind}${s.attached ? " · attached" : ""}${s.windows > 1 ? ` · ${s.windows} windows` : ""}</div>
       </div>
+      <button class="star${s.starred ? " on" : ""}" data-star="${esc(s.name)}" title="${s.starred ? "Unstar" : "Star: show it in Starred, at the top"}" aria-label="${s.starred ? "Unstar" : "Star"}">${s.starred ? "★" : "☆"}</button>
       <span class="badge b-${s.state}"><i></i>${esc(s.label)}</span>
     </div>
     <div class="cbody">
@@ -1034,6 +1047,7 @@ function renderLimits() {
   }).join("") + ramMeter();
 }
 
+const STARRED = "\u2605starred";  // group key of the starred section (not a folder name)
 function render() {
   renderLimits();
   renderKpis();
@@ -1050,11 +1064,12 @@ function render() {
     (!stateFilter || kpiMatch[stateFilter](s)) &&
     (!q || (s.name + " " + s.project + " " + (s.task?.prompt || "")).toLowerCase().includes(q)));
   const groups = {};
-  list.forEach((s) => (groups[s.family] ||= []).push(s));
-  const names = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length || a.localeCompare(b));
+  list.forEach((s) => (groups[s.starred ? STARRED : s.family] ||= []).push(s));
+  const names = Object.keys(groups).sort((a, b) => (b === STARRED) - (a === STARRED) ||
+    groups[b].length - groups[a].length || a.localeCompare(b));
   $("#groups").innerHTML = names.length ? names.map((g) => `
-    <section class="group${collapsed.g.includes(g) ? " collapsed" : ""}">
-      <h2 data-group="${esc(g)}" title="Collapse / expand"><span class="chev">▼</span>${esc(g)} <span class="count">${groups[g].length}</span></h2>
+    <section class="group${g === STARRED ? " starred" : ""}${collapsed.g.includes(g) ? " collapsed" : ""}">
+      <h2 data-group="${esc(g)}" title="Collapse / expand"><span class="chev">▼</span>${g === STARRED ? '<span class="ico">★</span>Starred' : esc(g)} <span class="count">${groups[g].length}</span></h2>
       <div class="grid">${groups[g].map((s) => card(s, now)).join("")}</div>
     </section>`).join("") : `<div class="empty">No sessions match.</div>`;
   document.querySelectorAll(".cfoot .open").forEach((b) => b.onclick = () => openPane(b.dataset.s));
@@ -1064,6 +1079,8 @@ function render() {
 $("#groups").addEventListener("click", (e) => {
   const sh = e.target.closest("[data-shots]");
   if (sh) { const s = byName(sh.dataset.shots); if (s) openViewer(sessionShots(s), +sh.dataset.i); return; }
+  const st = e.target.closest("[data-star]");
+  if (st) { const s = byName(st.dataset.star); if (s) setStarred(s, !s.starred); return; }
   const g = e.target.closest("[data-group]"), c = e.target.closest("[data-collapse]"), o = e.target.closest("[data-open]");
   if (o) { if (!getSelection().toString()) openPane(o.dataset.open); }  // a drag to copy text doesn't open it
   else if (g) toggleCollapsed("g", g.dataset.group); else if (c) toggleCollapsed("c", c.dataset.collapse);
