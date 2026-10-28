@@ -284,7 +284,7 @@ def serve():
 
     auth.needs_setup = lambda: False
     auth.valid_token = lambda tok: True
-    real = app.collect
+    real = app.host.collect
 
     def collect():  # shift the ages; everything else is what app.py read from tmux
         out = real()
@@ -296,7 +296,7 @@ def serve():
                     s["running_for"] = cfg["running"]
         return out
 
-    app.collect = collect
+    app.host.collect = collect
     srv = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)  # any free port
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv

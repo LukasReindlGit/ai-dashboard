@@ -15,6 +15,7 @@ session is doing and answer it from any browser, including your phone.
 - **Usage limits and RAM.** Shows the 5-hour and weekly Claude usage windows in the header, and how much of the server's memory is in use.
 - **Session management.** Start a new Claude session in any project, hide a session from the board, or end it. Each card links to the repository's GitHub issues.
 - **Idle sessions sleep.** A Claude session that has been idle for `IDLE_SLEEP_MIN` minutes (default 1) is stopped to free its memory, and its card keeps showing the last screen. Your next message or key resumes it in the same pane with `claude --resume` before it is delivered. Sessions that wait on a permission prompt, run a tool, have an unsent draft in their input box or are attached in a terminal are left alone.
+- **Other machines.** Sessions on your other computers show on the same board, with the machine's name on each card. A small agent on each machine connects out to the dashboard, so the machine needs no open port and can sit behind NAT. Pairing a machine takes one command, and the dashboard can drive its sessions just as it drives its own. See [Other machines](#other-machines).
 - **Per-server accent color.** Pick a color for each server, so browser tabs from several servers are easy to tell apart.
 - **Secure by default.** Logging in takes a password and a TOTP code. Sessions are stored on the server, the page has a strict CSP and CSRF protection, and the container is read-only with all capabilities dropped.
 
@@ -188,10 +189,53 @@ place, so the owner and mode stay as they are. It also bumps the spool directory
 file, and first saves a backup to `data/cron-backups/` (the last 50 are kept). If the file
 changed since you loaded it, the save is refused.
 
+### Other machines
+
+**Machines** in the header lists the other computers whose sessions show on the board.
+To add one:
+
+1. In **Machines**, enter a name (such as `Laptop`) and click **Add machine**.
+2. On that computer, as the user who runs tmux and Claude, run the command that the dialog shows:
+
+   ```sh
+   curl -fsSL https://example.com/ai/agent/install.sh | sh -s -- https://example.com/ai ABCD-EFGH-JKLM
+   ```
+
+   The command downloads the agent (`agent/aidash_agent.py` and `host.py`, both stdlib Python)
+   into `~/.local/share/aidash-agent`, pairs it with the one-time code and starts it as the systemd
+   user service `aidash-agent`. To keep it running while you're logged out, run
+   `sudo loginctl enable-linger $USER`. Without systemd (some WSL setups), the script prints how to
+   start the agent by hand.
+
+The machine needs Linux or WSL, Python 3.8 or later, tmux and curl.
+Its sessions show within a few seconds. **New session** gets a machine picker, and a filter
+next to **All / Batches / Claude** shows one machine at a time. Everything works as for this
+host's own sessions, including idle sleep. The one exception is screenshots: images you attach
+for a remote session are stored on that machine (in `~/.local/state/aidash-agent/uploads`,
+kept 14 days) so that its Claude can read them, and they don't appear in the Screenshots tab.
+
+Options for the pairing command go after the code:
+
+| Option | Effect |
+|---|---|
+| `--read-only` | The dashboard can show the machine's sessions but cannot type into them, press keys, end them, start new ones or upload images. |
+| `--roots DIR:DIR` | The folders that new sessions can start in, and that sessions are grouped by. The default is `~/projects` if it exists, else `~`. |
+| `--idle-sleep-min N` | Put idle Claude sessions on the machine to sleep after N minutes. The default is 0, which means never. |
+| `--tmux-socket PATH` | The tmux socket to use, if not the default one (`tmux -L` or `-S`). |
+| `--ca-file PATH` | A CA certificate to trust, for a dashboard that has its own certificate. |
+
+The settings and the token are in `~/.config/aidash-agent/config.json` (mode 600), and the
+agent's log is `journalctl --user -u aidash-agent`. When the dashboard serves a newer agent,
+the machine is marked *agent outdated*. **Update…** shows a command that replaces the files and
+keeps the pairing. **Pair again** issues a new code, for example to reinstall the agent or move
+it to another computer. **Remove** revokes the machine's token at once. The sessions on the
+machine keep running, and the agent there stops.
+
 ## Security
 
-A login gives control of `RUN_AS`'s tmux server and crontab, which is often root.
-**Treat the login as a root shell on the host.**
+A login gives control of `RUN_AS`'s tmux server and crontab, which is often root, and of the
+tmux sessions on every paired machine. **Treat the login as a root shell on the host, and as
+a shell on each machine.**
 
 - **Setup:** while no password or TOTP secret is set, every page shows the setup screen and the API is closed. Finish setup right after you deploy. To start over, delete `data/auth.json` and `data/sessions.json` and restart.
 - **Login:** a password (stored as a scrypt hash) plus a TOTP code, and each code works only once. Failed logins are limited to 10 per IP per 15 minutes and 50 per hour in total. Restarting the container clears these limits.
@@ -201,6 +245,7 @@ A login gives control of `RUN_AS`'s tmux server and crontab, which is often root
 - **Browser:** a strict CSP (only the page's own nonce'd script, requests only to its own origin) and no framing.
 - **Network:** `PROXY_NETWORK` holds only the proxy and this app. `X-Real-IP` is trusted only from `TRUSTED_PROXY`.
 - **Container:** a read-only filesystem, all capabilities dropped, and `no-new-privileges`.
+- **Other machines:** the agent only connects out, over HTTPS with certificate checks, and it refuses plain HTTP (except to localhost) and redirects. A pairing code works once and expires after 10 minutes, and wrong codes are limited to 20 per hour. The code is traded for a 256-bit token, and the dashboard keeps only its sha256 hash in `data/machines.json`. The agent decides what it runs: showing a terminal, listing its folders and, unless it is `--read-only`, typing text, pressing whitelisted keys, ending a session, starting Claude in one of its own folders and storing an image. The dashboard cannot run commands, read files or update the agent. Data in the other direction is untrusted as well, so a compromised machine can't attack the dashboard or the other machines. The server rebuilds every session field with fixed types, lengths and allowed values. Terminal HTML must match exactly what `host.py` generates, or it is reduced to escaped text. An agent can only answer its own commands.
 - **Origin:** other apps on the same origin could act as you while you are logged in, so a subdomain of its own (such as `ai.example.com`) is the safer choice.
 
 To use a `TOTP_SECRET` from `.env`, add it to your authenticator app with a QR code
@@ -216,12 +261,16 @@ python3 -c "import qrcode,re;s=re.search(r'^TOTP_SECRET=(.*)$',open('.env').read
 - **No sessions:** check that `RUN_AS` and `TMUX_SOCKET_DIR` belong to the user who runs tmux (`echo $TMUX` in a session).
 - **Cron tab says the crontab isn't writable:** the cron view requires `RUN_AS=0:0`.
 - **No "last run" times:** the container cannot read syslog. Check `LOG_GROUP`.
+- **A machine stays offline:** check `journalctl --user -u aidash-agent` on it. If it says the token is no longer accepted, the machine was removed or paired again: use **Pair again** and run the new command.
 
 ## Development
 
 | Path | Contents |
 |---|---|
-| `app.py` | HTTP server (Python stdlib only). Reads tmux through the host socket and the process tree through `/proc` (`pid: host`). |
+| `app.py` | HTTP server (Python stdlib only). Combines this host's sessions with those of the other machines. |
+| `host.py` | A machine's own sessions: reads tmux through its socket and the process tree through `/proc` (`pid: host`), and types into, ends, starts and puts sessions to sleep. Both the server and the agent use it. |
+| `remote.py` | Other machines: pairing, tokens, the agents' long poll and commands, and checking what they send. |
+| `agent/` | The agent for other machines (`aidash_agent.py`) and its installer (`install.sh`), both served by the dashboard at `<BASE_PATH>/agent/`. |
 | `auth.py` | First-run setup, password and TOTP login, server-side sessions, rate limiting. |
 | `cron.py` | Crontab parsing and writing, schedule calculations and descriptions, last runs from syslog. |
 | `shots.py` | Screenshot storage, retention and serving, and installing the skill. |

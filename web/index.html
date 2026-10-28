@@ -431,6 +431,38 @@
   .rawfoot { display: flex; gap: 10px; align-items: center; padding: 10px 16px; border-top: 1px solid #ffffff22; font-size: 12px; }
   .rawfoot .err { color: #FF8A9A; flex: 1; }
 
+  /* ---- machines: other computers whose agent puts their sessions here ---- */
+  .pill.mach { background: var(--idle-bg); color: var(--text); display: inline-flex; align-items: center; gap: 4px; }
+  .mnote { background: var(--info-bg); color: var(--info); padding: 8px 12px; border-radius: 8px; margin-top: 10px;
+           font-size: 13px; display: flex; gap: 8px; align-items: center; }
+  .mnote svg { flex: none; }
+  .mnote.bad { background: var(--err-bg); color: var(--err); }
+  .tools select {
+    padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    font-size: 13px; font-weight: 600; box-shadow: var(--shadow); max-width: 200px;
+  }
+  .hbtn #machn:empty { display: none; }
+  .hbtn #machn { font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
+  dialog.small.wide { width: min(640px, calc(100vw - 32px)); }
+  #mlist { display: flex; flex-direction: column; }
+  .mrow { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); color: var(--text); }
+  .mrow:first-child { border-top: 0; }
+  .minfo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .minfo .hint { word-break: break-word; }
+  .minfo .pills { display: flex; gap: 6px; }
+  .mdot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--idle); align-self: flex-start; margin-top: 6px; }
+  .mdot.on { background: #45C65A; box-shadow: 0 0 0 3px #45C65A33; }
+  .mdot.new { background: var(--warn-dot); }
+  .mrow .tbtn { box-shadow: none; padding: 5px 10px; font-size: 12px; }
+  .tbtn.danger { color: var(--err); }
+  .pill.warnp { background: var(--warn-bg); color: var(--warn); }
+  .mpair { background: var(--sky); color: var(--text); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .mpair code { user-select: all; }
+  .mpair .row { align-items: center; }
+  .mpair .row .tbtn { flex: none; box-shadow: none; }
+  #maddf input { flex: 1; }
+  #maddf .tbtn { flex: none; box-shadow: none; }
+
   @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 760px) {
     .bar { flex-wrap: wrap; row-gap: 10px; }
@@ -455,6 +487,10 @@
     .sgrid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
     .vnav { display: none; }
     .composer { padding: 6px 8px 8px; }
+    .mrow { flex-wrap: wrap; }
+    .mrow .minfo { flex-basis: calc(100% - 20px); }
+    .mrow .tbtn { flex: 1; }
+    .tools select { max-width: none; flex: 1; }
   }
 </style>
 </head>
@@ -470,6 +506,7 @@
     <div class="spacer"></div>
     <div class="limits" id="limits"></div>
     <span class="live" id="live"><i></i><span id="updated">connecting…</span></span>
+    <button class="hbtn" id="machbtn" title="Other machines whose sessions show here"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="hide-sm">Machines</span><span id="machn"></span></button>
     <button class="hbtn hide-sm" id="theme" title="Toggle theme">◐</button>
     <a class="hbtn" href="{{BASE}}/logout">Sign out</a>
   </div>
@@ -488,6 +525,7 @@
       <button data-k="batch">Batches</button>
       <button data-k="claude">Claude</button>
     </div>
+    <select class="sv" id="machine" title="Show the sessions of one machine" aria-label="Machine" style="display:none"></select>
     <input id="q" type="search" placeholder="Filter sessions or projects…">
     <button class="tbtn sv" id="showhidden" title="Show sessions you hid">Hidden</button>
     <button class="tbtn primary sv" id="newbtn">+ New session</button>
@@ -559,6 +597,7 @@
   <form id="nform">
     <div class="sd-head">New Claude session</div>
     <div class="sd-body">
+      <label id="nmachrow">Machine<select id="nmach"></select></label>
       <label>Project<select id="nproj" required></select></label>
       <label>Session name<input id="nname" required pattern="[A-Za-z0-9_\-]{1,40}" maxlength="40" autocomplete="off"></label>
       <label>First prompt (optional)<textarea id="nprompt" rows="3" placeholder="Leave empty to just start Claude"></textarea></label>
@@ -657,6 +696,21 @@
   </div>
 </dialog>
 
+<dialog id="mdlg" class="small wide">
+  <div class="sd-head">Machines</div>
+  <div class="sd-body">
+    <span>Other computers whose tmux sessions show on this dashboard. Each runs a small agent that connects out to here
+      over HTTPS, so nothing on the machine has to accept connections.</span>
+    <div id="mlist"></div>
+    <div id="mpair"></div>
+    <form class="row" id="maddf">
+      <input id="mname" placeholder="New machine, e.g. Laptop" maxlength="40" required autocomplete="off" aria-label="Name of the new machine">
+      <button class="tbtn primary" type="submit">Add machine</button>
+    </form>
+  </div>
+  <div class="sd-foot"><button id="mclose">Close</button></div>
+</dialog>
+
 <div class="menu" id="menu" role="menu"></div>
 <div class="toast" id="toast"></div>
 
@@ -668,9 +722,11 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let data = null, kindFilter = "all", stateFilter = null, lastOk = 0, showHidden = false;
+let machineFilter = null;  // null: all machines, "": this server, else a machine's id
 
 /* Quick commands. `claude: true` = only offered for Claude sessions. Every one asks for confirmation. */
 const GIT_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.74.54 1.49v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0z"/></svg>';
+const PC_SVG = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
 const MODEL_NOTE = "Claude also saves this as the default model for new sessions (~/.claude/settings.json).";
 const COMMANDS = [
   { group: "Conversation", claude: true },
@@ -721,16 +777,19 @@ function confirmBox(title, html, { ok = "Confirm", danger = false } = {}) {
     d.showModal(); yes.focus();
   });
 }
-const byName = (n) => data?.sessions.find((x) => x.name === n);
+// A session's id is its tmux name here, "<machine>:<name>" on another machine (tmux names can't hold ":").
+const byId = (id) => data?.sessions.find((x) => x.id === id);
+const machineName = (m) => data?.machines?.find((x) => x.id === m)?.name || m;
+const label = (s) => s.machine ? `${s.name} on ${machineName(s.machine)}` : s.name;
 
-async function runCommand(name, c) {
+async function runCommand(s, c) {
   let what = c.text ? `<code>${esc(c.text)} ⏎</code>` : `<code>${esc(c.hint || c.keys.join(" "))}</code>`;
   if (c.skill) {
     what = `<code id="cprev">${esc(c.text)} ⏎</code>
       ${c.desc ? `<span>${esc(c.desc)}</span>` : ""}
       <label>Arguments (optional)<input id="cargs" class="mono" autocomplete="off" placeholder="${esc(c.argHint || "none")}"></label>`;
   }
-  const shown = confirmBox(`Send to ${name}?`, `This is typed into the session:${what}${c.note ? `<span>${esc(c.note)}</span>` : ""}`, { ok: "Send", danger: c.danger });
+  const shown = confirmBox(`Send to ${label(s)}?`, `This is typed into the session:${what}${c.note ? `<span>${esc(c.note)}</span>` : ""}`, { ok: "Send", danger: c.danger });
   const args = $("#cargs");
   if (args) {
     args.oninput = () => { $("#cprev").textContent = `${c.text}${args.value.trim() ? " " + args.value.trim() : ""} ⏎`; };
@@ -740,8 +799,8 @@ async function runCommand(name, c) {
   if (!await shown) return;
   const text = c.text && args?.value.trim() ? `${c.text} ${args.value.trim()}` : c.text;
   try {
-    await (text ? post("/api/send", { s: name, text }) : post("/api/keys", { s: name, keys: c.keys }));
-    toast(`Sent ${c.label} to ${name}`);
+    await (text ? post("/api/send", { s: s.id, text }) : post("/api/keys", { s: s.id, keys: c.keys }));
+    toast(`Sent ${c.label} to ${label(s)}`);
     afterAction();
   } catch (e) { toast(e.message, true); }
 }
@@ -784,13 +843,13 @@ function commandItems(s) {
     ...(sk.project.length ? [{ group: `${s.project} skills` }, ...sk.project.map(skill)] : []),
     ...(sk.user.length ? [{ group: "My skills" }, ...sk.user.map(skill)] : []),
   ];
-  return [...skills, ...list].map((c) => c.group ? c : { ...c, run: () => runCommand(s.name, c) });
+  return [...skills, ...list].map((c) => c.group ? c : { ...c, run: () => runCommand(s, c) });
 }
-function cardMenu(anchor, name) {
-  const s = byName(name);
+function cardMenu(anchor, id) {
+  const s = byId(id);
   if (!s) return;
   openMenu(anchor, [
-    { label: "Open terminal", hint: "type & watch", run: () => openPane(name) },
+    { label: "Open terminal", hint: "type & watch", run: () => openPane(id) },
     ...commandItems(s),
     { sep: true },
     { label: s.starred ? "Unstar" : "Star", hint: s.starred ? "" : "pin to the top", run: () => setStarred(s, !s.starred) },
@@ -802,26 +861,26 @@ function cardMenu(anchor, name) {
 }
 async function setHidden(s, hidden) {
   try {
-    await post("/api/hide", { s: s.name, created: s.created, hidden });
+    await post("/api/hide", { s: s.id, created: s.created, hidden });
     s.hidden = hidden; render();
-    toast(hidden ? `Hid ${s.name}. Use “Hidden” to see it again.` : `${s.name} is visible again`);
+    toast(hidden ? `Hid ${label(s)}. Use “Hidden” to see it again.` : `${label(s)} is visible again`);
   } catch (e) { toast(e.message, true); }
 }
 async function setStarred(s, starred) {
   try {
-    await post("/api/star", { s: s.name, created: s.created, starred });
+    await post("/api/star", { s: s.id, created: s.created, starred });
     s.starred = starred; render();
   } catch (e) { toast(e.message, true); }
 }
 async function killSession(s) {
   const busy = s.state === "working" ? "<p><b style='color:var(--err)'>It is working right now.</b></p>" : "";
-  if (!await confirmBox(`End session ${s.name}?`,
-      `${busy}<p>This kills the tmux session and everything running in it (${esc(s.kind)} in ${esc(s.project)}). It cannot be undone.</p>`,
+  if (!await confirmBox(`End session ${label(s)}?`,
+      `${busy}<p>This kills the tmux session and everything running in it (${esc(s.kind)} in ${esc(s.project)}${s.machine ? ` on ${esc(machineName(s.machine))}` : ""}). It cannot be undone.</p>`,
       { ok: "End session", danger: true })) return;
   try {
-    await post("/api/kill", { s: s.name });
-    if (paneName === s.name) $("#dlg").close();
-    toast(`Ended ${s.name}`); refresh();
+    await post("/api/kill", { s: s.id });
+    if (paneName === s.id) $("#dlg").close();
+    toast(`Ended ${label(s)}`); refresh();
   } catch (e) { toast(e.message, true); }
 }
 function afterAction() { for (const t of [300, 900, 1800]) setTimeout(loadPane, t); setTimeout(refresh, 900); }
@@ -975,20 +1034,21 @@ function toggleCollapsed(kind, key) {
 function card(s, now) {
   const body = s.kind === "batch" ? batchBlock(s, now) : s.kind === "claude" ? claudeBlock(s) : "";
   const preview = (s.preview || []).slice(s.kind === "batch" ? -5 : -7).join("\n");  // server-escaped HTML
-  return `<article class="card ${s.state}${s.hidden ? " is-hidden" : ""}${collapsed.c.includes(s.name) ? " collapsed" : ""}">
+  const id = esc(s.id);
+  return `<article class="card ${s.state}${s.hidden ? " is-hidden" : ""}${collapsed.c.includes(s.id) ? " collapsed" : ""}">
     <div class="chead">
-      <div class="avatar ${s.kind}" data-collapse="${esc(s.name)}" title="Collapse / expand">${ICONS[s.kind] || ICONS.shell}</div>
+      <div class="avatar ${s.kind}" data-collapse="${id}" title="Collapse / expand">${ICONS[s.kind] || ICONS.shell}</div>
       <div style="min-width:0">
-        <div class="cname" data-collapse="${esc(s.name)}" title="Collapse / expand">${esc(s.name)}</div>
-        <div class="csub"><span class="pill">${esc(s.project)}</span>${s.hidden ? '<span class="pill hid">hidden</span>' : ""}${s.kind}${s.attached ? " · attached" : ""}${s.windows > 1 ? ` · ${s.windows} windows` : ""}</div>
+        <div class="cname" data-collapse="${id}" title="Collapse / expand">${esc(s.name)}</div>
+        <div class="csub">${s.machine ? `<span class="pill mach" title="On the machine ${esc(machineName(s.machine))}">${PC_SVG}${esc(machineName(s.machine))}</span>` : ""}<span class="pill">${esc(s.project)}</span>${s.hidden ? '<span class="pill hid">hidden</span>' : ""}${s.kind}${s.attached ? " · attached" : ""}${s.windows > 1 ? ` · ${s.windows} windows` : ""}</div>
       </div>
-      <button class="star${s.starred ? " on" : ""}" data-star="${esc(s.name)}" title="${s.starred ? "Unstar" : "Star: show it in Starred, at the top"}" aria-label="${s.starred ? "Unstar" : "Star"}">${s.starred ? "★" : "☆"}</button>
+      <button class="star${s.starred ? " on" : ""}" data-star="${id}" title="${s.starred ? "Unstar" : "Star: show it in Starred, at the top"}" aria-label="${s.starred ? "Unstar" : "Star"}">${s.starred ? "★" : "☆"}</button>
       <span class="badge b-${s.state}"><i></i>${esc(s.label)}</span>
     </div>
     <div class="cbody">
       ${body}
       ${shotStrip(s)}
-      ${preview ? `<div class="term mono" data-open="${esc(s.name)}" title="Open terminal">${preview}</div>` : ""}
+      ${preview ? `<div class="term mono" data-open="${id}" title="Open terminal">${preview}</div>` : ""}
     </div>
     <div class="cfoot">
       <span title="Last output">● ${ago(now - s.activity)} ago</span>
@@ -997,8 +1057,8 @@ function card(s, now) {
       ${s.asleep ? `<span title="Asleep to free memory; your next message resumes it">☾</span>`
         : s.mem ? `<span title="Memory used by Claude">▣ ${Math.round(s.mem / 1048576)} MB</span>` : ""}
       ${s.issues_url ? `<a class="gitbtn" href="${esc(s.issues_url)}" target="_blank" rel="noopener" title="Issues: ${esc(s.issues_url.replace("https://", ""))}" aria-label="Open repo issues">${GIT_SVG}</a>` : ""}
-      <button data-s="${esc(s.name)}" class="open">Open</button>
-      <button data-s="${esc(s.name)}" class="more" data-menu title="Commands &amp; options" aria-label="More">⋯</button>
+      <button data-s="${id}" class="open">Open</button>
+      <button data-s="${id}" class="more" data-menu title="Commands &amp; options" aria-label="More">⋯</button>
     </div>
   </article>`;
 }
@@ -1063,7 +1123,11 @@ function render() {
   renderKpis();
   if (!data) return;
   const now = data.now, q = $("#q").value.trim().toLowerCase();
-  $("#err").innerHTML = data.ok ? "" : `<div class="error-banner">Could not read tmux: ${esc(data.error)}</div>`;
+  const off = (data.machines || []).filter((m) => m.paired && !m.online);
+  $("#err").innerHTML = (data.ok ? "" : `<div class="error-banner">Could not read tmux: ${esc(data.error)}</div>`) +
+    off.map((m) => `<div class="mnote">${PC_SVG}<b>${esc(m.name)}</b> is offline${m.seen ? `, last seen ${ago(now - m.seen)} ago` : ""}: its sessions show again once its agent reconnects.</div>`).join("") +
+    (data.machines || []).filter((m) => m.online && m.error).map((m) => `<div class="mnote bad">${PC_SVG}<b>${esc(m.name)}</b>: could not read tmux: ${esc(m.error)}</div>`).join("");
+  renderMachineFilter(); renderMachines();
   const nHidden = data.sessions.filter((s) => s.hidden).length;
   $("#showhidden").textContent = showHidden ? `Hide hidden (${nHidden})` : `Hidden (${nHidden})`;
   $("#showhidden").classList.toggle("on", showHidden);
@@ -1071,8 +1135,9 @@ function render() {
   const list = data.sessions.filter((s) =>
     (showHidden || !s.hidden) &&
     (kindFilter === "all" || s.kind === kindFilter) &&
+    (machineFilter === null || s.machine === machineFilter) &&
     (!stateFilter || kpiMatch[stateFilter](s)) &&
-    (!q || (s.name + " " + s.project + " " + (s.task?.prompt || "")).toLowerCase().includes(q)));
+    (!q || (s.name + " " + s.project + " " + (s.machine ? machineName(s.machine) : "") + " " + (s.task?.prompt || "")).toLowerCase().includes(q)));
   const groups = {};
   list.forEach((s) => (groups[s.starred ? STARRED : s.family] ||= []).push(s));
   const names = Object.keys(groups).sort((a, b) => (b === STARRED) - (a === STARRED) ||
@@ -1088,9 +1153,9 @@ function render() {
 
 $("#groups").addEventListener("click", (e) => {
   const sh = e.target.closest("[data-shots]");
-  if (sh) { const s = byName(sh.dataset.shots); if (s) openViewer(sessionShots(s), +sh.dataset.i); return; }
+  if (sh) { const s = byId(sh.dataset.shots); if (s) openViewer(sessionShots(s), +sh.dataset.i); return; }
   const st = e.target.closest("[data-star]");
-  if (st) { const s = byName(st.dataset.star); if (s) setStarred(s, !s.starred); return; }
+  if (st) { const s = byId(st.dataset.star); if (s) setStarred(s, !s.starred); return; }
   const g = e.target.closest("[data-group]"), c = e.target.closest("[data-collapse]"), o = e.target.closest("[data-open]");
   if (o) { if (!getSelection().toString()) openPane(o.dataset.open); }  // a drag to copy text doesn't open it
   else if (g) toggleCollapsed("g", g.dataset.group); else if (c) toggleCollapsed("c", c.dataset.collapse);
@@ -1146,17 +1211,17 @@ async function loadPane() {
 /* The terminal has its own URL, BASE/t/<session>: a link opens it, Back closes it, a reload keeps it open. */
 const paneOfPath = () => location.pathname.startsWith(BASE + "/t/") ? decodeURIComponent(location.pathname.slice(BASE.length + 3)) : null;
 let panePushed = false;  // we pushed the /t/ entry ourselves, so closing can go Back to the list
-function openPane(name, fromUrl) {
+function openPane(name, fromUrl) {  // name: the session's id
   if (paneName && paneName !== name) saveDraft();
-  const s = data?.sessions.find((x) => x.name === name);
+  const s = byId(name);
   paneName = name; paneHtml = ""; setFollow(true);
   if (!fromUrl && paneOfPath() !== name) {
     const url = BASE + "/t/" + encodeURIComponent(name) + location.hash;
     if (paneOfPath()) history.replaceState(null, "", url); else { history.pushState(null, "", url); panePushed = true; }
   }
-  document.title = `${name} · AI Ops`;
-  $("#dtitle").textContent = name;
-  $("#dsub").textContent = s ? `${s.project} · ${s.label}` : "";
+  document.title = `${s ? s.name : name} · AI Ops`;
+  $("#dtitle").textContent = s ? s.name : name;
+  $("#dsub").textContent = s ? `${s.machine ? machineName(s.machine) + " · " : ""}${s.project} · ${s.label}` : "";
   $("#dbody").textContent = "loading…";
   $("#dcmds").style.display = s ? "" : "none";
   $("#dgit").style.display = s?.issues_url ? "" : "none";
@@ -1184,7 +1249,7 @@ addEventListener("popstate", () => {
   if (name) { if (name !== paneName) openPane(name, true); }
   else if ($("#dlg").open) { panePushed = false; $("#dlg").close(); }
 });
-$("#dcmds").onclick = (e) => { e.stopPropagation(); const s = byName(paneName); if (s) openMenu(e.currentTarget, commandItems(s)); };
+$("#dcmds").onclick = (e) => { e.stopPropagation(); const s = byId(paneName); if (s) openMenu(e.currentTarget, commandItems(s)); };
 $("#dcmds").dataset.menu = "";
 $("#dgiticon").innerHTML = GIT_SVG; $("#dgiticon").style.display = "inline-flex";
 document.querySelectorAll("#keys button").forEach((b) => b.onclick = async () => {
@@ -1322,44 +1387,146 @@ $("#mic").onclick = () => {
 
 /* ---- hidden toggle & new session ---- */
 $("#showhidden").onclick = () => { showHidden = !showHidden; render(); };
-let projectList = null;
+let projectList = null;  // this server's folders (the cron skill form uses them too)
+let newProjects = [];     // the folders of the machine picked in the new-session dialog
 const slug = (p) => p.replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 36);
 function suggestName(p) {
-  const taken = new Set((data?.sessions || []).map((s) => s.name));
+  const m = $("#nmach").value, taken = new Set((data?.sessions || []).filter((s) => s.machine === m).map((s) => s.name));
   let base = slug(p), n = base, i = 2;
   while (taken.has(n)) n = `${base}-${i++}`;
   return n;
 }
-$("#newbtn").onclick = async () => {
-  $("#nerr").textContent = ""; $("#nprompt").value = ""; $("#nresume").checked = false;
-  try {
-    projectList ||= (await (await fetch(BASE + "/api/projects", { cache: "no-store" })).json()).projects;
-  } catch { return toast("Could not load projects", true); }
-  const sel = $("#nproj"), roots = [...new Set(projectList.map((p) => p.root))];
+async function loadNewProjects() {
+  const m = $("#nmach").value, sel = $("#nproj");
+  sel.innerHTML = `<option value="">loading…</option>`; $("#nerr").textContent = "";
+  let list;
+  try { list = m ? (await getJSON("/api/projects?m=" + encodeURIComponent(m))).projects : (projectList ||= (await getJSON("/api/projects")).projects); }
+  catch (e) { if ($("#nmach").value === m) { sel.innerHTML = ""; $("#nerr").textContent = `Could not load the folders: ${e.message}`; } return; }
+  if ($("#nmach").value !== m) return;  // picked another machine meanwhile
+  newProjects = list;
+  const roots = [...new Set(list.map((p) => p.root))];
   // one group per root: the root folder itself first, then its subfolders
-  sel.innerHTML = roots.map((r) => `<optgroup label="${esc(r)}">${projectList.filter((p) => p.root === r).map((p) =>
+  sel.innerHTML = roots.map((r) => `<optgroup label="${esc(r)}">${list.filter((p) => p.root === r).map((p) =>
     `<option value="${esc(p.path)}">${esc(p.name)}${p.path === r ? " (root folder)" : ""}</option>`).join("")}</optgroup>`).join("");
-  const fam = data?.sessions.find((s) => !s.hidden)?.path;
+  const fam = data?.sessions.find((s) => !s.hidden && s.machine === m)?.path;
   // the deepest folder that holds the newest session's folder
-  const pick = fam && projectList.filter((p) => fam === p.path || fam.startsWith(p.path + "/")).sort((a, b) => b.path.length - a.path.length)[0];
+  const pick = fam && list.filter((p) => fam === p.path || fam.startsWith(p.path + "/")).sort((a, b) => b.path.length - a.path.length)[0];
   if (pick) sel.value = pick.path;
-  $("#nname").value = suggestName(projName());
+  $("#nname").value = suggestName(projName($("#nproj").value, list));
+}
+$("#newbtn").onclick = () => {
+  $("#nerr").textContent = ""; $("#nprompt").value = ""; $("#nresume").checked = false;
+  const ms = (data?.machines || []).filter((m) => m.online && !m.read_only), first = data?.sessions.find((s) => !s.hidden);
+  $("#nmach").innerHTML = `<option value="">This server</option>` + ms.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("");
+  $("#nmach").value = machineFilter && ms.some((m) => m.id === machineFilter) ? machineFilter
+    : first && ms.some((m) => m.id === first.machine) ? first.machine : "";
+  $("#nmachrow").style.display = ms.length ? "" : "none";
   $("#ndlg").showModal();
+  loadNewProjects();
 };
-const projName = (path = $("#nproj").value) => projectList.find((p) => p.path === path)?.name || "";
-$("#nproj").onchange = () => { $("#nname").value = suggestName(projName()); };
+const projName = (path, list = projectList) => (list || []).find((p) => p.path === path)?.name || "";
+$("#nmach").onchange = loadNewProjects;
+$("#nproj").onchange = () => { $("#nname").value = suggestName(projName($("#nproj").value, newProjects)); };
 $("#nno").onclick = () => $("#ndlg").close();
 $("#nform").onsubmit = async (e) => {
   e.preventDefault();
   const name = $("#nname").value.trim();
   try {
-    await post("/api/new", { path: $("#nproj").value, name, prompt: $("#nprompt").value, resume: $("#nresume").checked });
+    const r = await post("/api/new", { machine: $("#nmach").value, path: $("#nproj").value, name, prompt: $("#nprompt").value, resume: $("#nresume").checked });
     $("#ndlg").close();
     toast(`Started ${name}`);
     await refresh();
-    openPane(name);
+    openPane(r.id || name);
   } catch (err) { $("#nerr").textContent = err.message; }
 };
+
+/* ---- machines: other computers, each running agent/aidash_agent.py (see remote.py) ---- */
+function renderMachineFilter() {
+  const ms = (data?.machines || []).filter((m) => m.paired), el = $("#machine");
+  $("#machn").textContent = data?.machines?.length ? `${data.machines.filter((m) => m.online).length}/${data.machines.length}` : "";
+  if (!ms.length) { el.style.display = "none"; machineFilter = null; return; }
+  if (machineFilter && !ms.some((m) => m.id === machineFilter)) machineFilter = null;
+  el.style.display = "";
+  const opts = [["*", "All machines"], ["", "This server"], ...ms.map((m) => [m.id, m.name + (m.online ? "" : " (offline)")])];
+  const html = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
+  if (el.dataset.html !== html) { el.innerHTML = el.dataset.html = html; }
+  el.value = machineFilter === null ? "*" : machineFilter;
+}
+$("#machine").onchange = (e) => { machineFilter = e.target.value === "*" ? null : e.target.value; render(); };
+
+let pairing = null, pairRO = false;  // the pairing (or update) command shown in the dialog
+const dashUrl = () => location.origin + BASE;
+function renderMachines() {
+  if (!$("#mdlg").open) return;
+  const ms = data?.machines || [], now = data?.now || Math.floor(Date.now() / 1000);
+  // the agent used the code: done
+  if (pairing && !pairing.update && ms.some((m) => m.id === pairing.id && m.paired >= pairing.expires - 600)) {
+    toast(`${pairing.name} is paired`); pairing = null; renderPairing();
+  }
+  $("#mlist").innerHTML = ms.length ? ms.map((m) => {
+    const status = m.online ? "online" : m.paired ? `offline${m.seen ? `, last seen ${ago(now - m.seen)} ago` : ""}`
+      : m.pairing ? "waiting for its agent to pair" : "not paired";
+    const pct = (r) => Math.round(100 * (1 - r.available / r.total));
+    const facts = [m.hostname && `${m.user ? m.user + "@" : ""}${m.hostname}`, m.os,
+      m.online && `${m.sessions} session${m.sessions === 1 ? "" : "s"}`,
+      m.online && m.ram?.total && `RAM ${pct(m.ram)}%`, m.online && m.cpu?.pct != null && `CPU ${Math.round(m.cpu.pct)}%`].filter(Boolean);
+    return `<div class="mrow">
+      <i class="mdot ${m.online ? "on" : m.paired ? "" : "new"}"></i>
+      <div class="minfo">
+        <div><b>${esc(m.name)}</b> <span class="hint">· ${esc(status)}</span></div>
+        ${facts.length ? `<div class="hint">${facts.map(esc).join(" · ")}</div>` : ""}
+        ${m.read_only || m.outdated ? `<div class="pills">${m.read_only ? `<span class="pill hid" title="Paired with --read-only: the dashboard can watch its sessions, not type into them">read-only</span>` : ""}${
+          m.outdated ? `<span class="pill warnp" title="Its agent differs from the one this dashboard serves">agent outdated</span>` : ""}</div>` : ""}
+      </div>
+      ${m.outdated ? `<button class="tbtn" data-mupd="${esc(m.id)}">Update…</button>` : ""}
+      <button class="tbtn" data-mcode="${esc(m.id)}" title="A new one-time code, to install the agent (again)">${m.paired ? "Pair again" : "Pairing code"}</button>
+      <button class="tbtn danger" data-mdel="${esc(m.id)}">Remove</button>
+    </div>`;
+  }).join("") : `<span>No machines yet. Add one below, then run the command it shows on that computer.</span>`;
+}
+function renderPairing() {
+  const el = $("#mpair"), p = pairing;
+  if (!p) { el.innerHTML = ""; return; }
+  const cmd = `curl -fsSL ${dashUrl()}/agent/install.sh | sh -s -- ${dashUrl()}` + (p.update ? "" : ` ${p.code}${pairRO ? " --read-only" : ""}`);
+  el.innerHTML = `<div class="mpair">
+    <b>${p.update ? `Update the agent on ${esc(p.name)}` : `Pair ${esc(p.name)}`}</b>
+    <span>Run this on ${esc(p.name)}, as the user who runs tmux and Claude (Linux or WSL, with python3, tmux and curl):</span>
+    <code>${esc(cmd)}</code>
+    <div class="row">${p.update ? "<span></span>" : `<label class="check"><input type="checkbox" id="mro"${pairRO ? " checked" : ""}> Read-only: the dashboard may watch, not type, end or start sessions</label>`}
+      <button class="tbtn" type="button" id="mcopy">Copy</button></div>
+    <span class="hint">${p.update ? "It replaces the agent's files and restarts it; the pairing stays."
+      : `The code works once, until ${esc(fmtWhen(p.expires))}. The agent goes to ~/.local/share/aidash-agent and runs as a systemd user service; its token stays on that machine (~/.config/aidash-agent).`}</span>
+  </div>`;
+  $("#mcopy").onclick = async () => { try { await navigator.clipboard.writeText(cmd); toast("Command copied"); } catch { toast("Couldn't copy: select the command instead", true); } };
+  const ro = $("#mro");
+  if (ro) ro.onchange = () => { pairRO = ro.checked; renderPairing(); };
+}
+$("#machbtn").onclick = () => { $("#mdlg").showModal(); renderMachines(); renderPairing(); if (!TOUCH && !data?.machines?.length) $("#mname").focus(); };
+$("#mclose").onclick = () => $("#mdlg").close();
+$("#mdlg").addEventListener("close", () => { pairing = null; pairRO = false; renderPairing(); });
+$("#maddf").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    pairing = await post("/api/machines/add", { name: $("#mname").value });
+    $("#mname").value = ""; renderPairing(); await refresh();
+  } catch (err) { toast(err.message, true); }
+};
+$("#mlist").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-mcode],[data-mdel],[data-mupd]");
+  if (!b) return;
+  const m = data?.machines?.find((x) => x.id === (b.dataset.mcode || b.dataset.mdel || b.dataset.mupd));
+  if (!m) return;
+  if (b.dataset.mupd) { pairing = { id: m.id, name: m.name, update: true }; return renderPairing(); }
+  if (b.dataset.mcode) {
+    if (m.paired && !await confirmBox(`Pair ${m.name} again?`, `<p>The new code replaces the machine's token once an agent uses it: the agent running there now is disconnected.
+        Use it to reinstall the agent, or to move it to another computer.</p>`, { ok: "New code" })) return;
+    try { pairing = await post("/api/machines/code", { id: m.id }); renderPairing(); refresh(); } catch (err) { toast(err.message, true); }
+    return;
+  }
+  const ok = await confirmBox(`Remove ${m.name}?`, `<p>Its token stops working right away, and its sessions leave the dashboard. They keep running on the machine.
+      The agent there stops; to undo, add the machine again and pair it with a new code.</p>`, { ok: "Remove", danger: true });
+  if (ok) { try { await post("/api/machines/remove", { id: m.id }); toast(`Removed ${m.name}`); await refresh(); } catch (err) { toast(err.message, true); } }
+});
 $("#dfollow").onclick = () => { setFollow(!follow); if (follow) $("#dbody").scrollTop = $("#dbody").scrollHeight; };
 // Scrolling up pauses following; scrolling back down to the end resumes it (phones have no Following button).
 $("#dbody").addEventListener("scroll", (e) => {
@@ -1374,7 +1541,7 @@ const IMG_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" st
 const shotUrl = (x) => `${BASE}/shots/${x.src}/${x.id}.${x.ext}`;
 const shotKey = (x) => `${x.src}/${x.id}`;
 // a shot belongs to the session instance it was taken in, so a new session that reuses the name starts empty
-const sessionShots = (s) => shotList.filter((x) => x.session === s.name && (!x.session_created || x.session_created === s.created));
+const sessionShots = (s) => s.machine ? [] : shotList.filter((x) => x.session === s.name && (!x.session_created || x.session_created === s.created));
 
 async function loadShots(first) {
   let j;
@@ -1392,7 +1559,7 @@ async function loadShots(first) {
 function shotStrip(s) {
   const list = sessionShots(s);
   if (!list.length) return "";
-  const n = esc(s.name);
+  const n = esc(s.id);
   return `<div class="strip">${list.slice(0, 4).map((x, i) =>
       `<img src="${esc(shotUrl(x))}" loading="lazy" alt="${esc(x.caption || "Screenshot")}" title="${esc(x.caption || "Screenshot")}" data-shots="${n}" data-i="${i}">`).join("")}${
     list.length > 4 ? `<button class="smore" data-shots="${n}" data-i="4" title="All screenshots of this session">+${list.length - 4}</button>` : ""}</div>`;
@@ -1498,17 +1665,17 @@ function showPip(list) {
 function hidePip() { $("#pip").hidden = true; pipShot = null; pipCount = 0; }
 $("#pip").onclick = (e) => {
   if (e.target.closest("#pipx")) return hidePip();
-  const s = byName(paneName), list = s ? sessionShots(s) : [], x = pipShot;
+  const s = byId(paneName), list = s ? sessionShots(s) : [], x = pipShot;
   hidePip();
   if (x) openViewer(list.length ? list : [x], Math.max(0, list.findIndex((y) => shotKey(y) === shotKey(x))));
 };
 
 function updatePaneShots() {
-  const s = paneName && byName(paneName), list = s ? sessionShots(s) : [], b = $("#dshots");
+  const s = paneName && byId(paneName), list = s ? sessionShots(s) : [], b = $("#dshots");
   b.style.display = list.length ? "" : "none";
   b.innerHTML = `${IMG_ICON}<span>${list.length}</span>`;
 }
-$("#dshots").onclick = () => { const s = byName(paneName); if (s) openViewer(sessionShots(s), 0); };
+$("#dshots").onclick = () => { const s = byId(paneName); if (s) openViewer(sessionShots(s), 0); };
 
 /* uploads. Most reverse proxies cap a request at 1 MB (nginx's default), so big images are scaled
    down and re-encoded in the browser first. Claude scales images down anyway. HEIC etc. become WebP/JPEG. */
