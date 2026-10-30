@@ -1252,10 +1252,19 @@ addEventListener("popstate", () => {
 $("#dcmds").onclick = (e) => { e.stopPropagation(); const s = byId(paneName); if (s) openMenu(e.currentTarget, commandItems(s)); };
 $("#dcmds").dataset.menu = "";
 $("#dgiticon").innerHTML = GIT_SVG; $("#dgiticon").style.display = "inline-flex";
-document.querySelectorAll("#keys button").forEach((b) => b.onclick = async () => {
-  try { await post("/api/keys", { s: paneName, keys: [b.dataset.k] }); setFollow(true); afterAction(); }
-  catch (e) { toast(e.message, true); }
-});
+/* Keys pressed while a request is on its way wait and go out together, so they stay in order even when an arrow is held down. */
+let keyQueue = [], keying = false;
+async function pressKey(k) {
+  keyQueue.push(k);
+  if (keying) return;
+  keying = true;
+  try {
+    while (keyQueue.length) await post("/api/keys", { s: paneName, keys: keyQueue.splice(0, 20) });
+    setFollow(true); afterAction();
+  } catch (e) { keyQueue = []; toast(e.message, true); }
+  finally { keying = false; }
+}
+document.querySelectorAll("#keys button").forEach((b) => b.onclick = () => pressKey(b.dataset.k));
 const msg = $("#msg");
 const grow = () => {
   msg.classList.toggle("has-text", !!msg.value);
@@ -1263,7 +1272,7 @@ const grow = () => {
   msg.style.height = Math.min(msg.scrollHeight + 2, innerHeight * 0.45) + "px";
 };
 /* Drafts are kept per session (switching sessions, closing the terminal or reloading doesn't lose them),
-   and sent messages go into a shell-like history: ↑/↓ in the box when the caret is on its first/last line. */
+   and sent messages go into a shell-like history: Alt+↑/↓ in the box, then plain ↑/↓ too while browsing. */
 const DRAFTS = "aidash-drafts", SENT = "aidash-sent";
 const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -1289,12 +1298,17 @@ function recall(step) {
 }
 msg.addEventListener("keydown", (e) => {
   if (e.isComposing) return;
-  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !(e.altKey || e.shiftKey || e.ctrlKey || e.metaKey)) {
-    const up = e.key === "ArrowUp", pos = msg.selectionStart;
+  const up = e.key === "ArrowUp";
+  if ((up || e.key === "ArrowDown") && e.altKey && !(e.shiftKey || e.ctrlKey || e.metaKey)) {
+    if (recall(up ? 1 : -1)) e.preventDefault();
+    return;
+  }
+  if ((up || e.key === "ArrowDown") && !(e.altKey || e.shiftKey || e.ctrlKey || e.metaKey)) {
+    const pos = msg.selectionStart;
     const edge = msg.selectionStart === msg.selectionEnd &&
       (up ? !msg.value.slice(0, pos).includes("\n") : !msg.value.slice(pos).includes("\n"));
-    // ↑ only starts browsing from an empty box, so arrowing through a long draft never replaces it
-    if (edge && (sentAt !== -1 || (up && !msg.value)) && recall(up ? 1 : -1)) e.preventDefault();
+    // plain arrows only continue browsing, so arrowing through a long draft never replaces it
+    if (edge && sentAt !== -1 && recall(up ? 1 : -1)) e.preventDefault();
     return;
   }
   // Desktop: Enter sends, Shift+Enter is a new line. Phones: the keyboard's Enter is a new line,
@@ -1302,7 +1316,15 @@ msg.addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
   if (e.ctrlKey || e.metaKey || (!TOUCH && !e.shiftKey)) { e.preventDefault(); $("#sendf").requestSubmit(); }
 });
-if (!TOUCH) msg.placeholder = "Type or dictate… Enter sends, Shift+Enter new line, ↑ last message";
+/* Arrow keys drive the session, wherever the focus is in the terminal. Only text in the box keeps them for itself. */
+const ARROWS = { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right" };
+$("#dlg").addEventListener("keydown", (e) => {
+  const k = ARROWS[e.key];
+  if (!k || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || e.ctrlKey || e.metaKey) return;
+  if (e.target === msg && msg.value) return;
+  e.preventDefault(); pressKey(k);
+});
+if (!TOUCH) msg.placeholder = "Type or dictate… Enter sends, Shift+Enter new line, arrows go to the session, Alt+↑ last message";
 let sending = false;
 $("#sendf").onsubmit = async (e) => {
   e.preventDefault();

@@ -9,7 +9,7 @@ session is doing and answer it from any browser, including your phone.
 ## Features
 
 - **Live session board.** Every tmux session on the host, grouped by project, refreshed every 5 seconds. Claude sessions show whether they are *working*, *waiting for you* or *need input* (a permission prompt), along with the last prompt and the current spinner. Batch runs show their progress, the current issue and a timeline of merged and failed issues, and say when they are sleeping because of a usage limit.
-- **Terminal in the browser.** Open any session to see its last 400 lines live. You can type into it, press keys (Esc, ↑/↓, 1/2/3, ⇧Tab, Ctrl-C), dictate with the built-in speech recognition (EN/DE), and run quick commands and the project's skills from a menu. Every command asks for confirmation first.
+- **Terminal in the browser.** Open any session to see its last 400 lines live. You can type into it, press keys (Esc, ↑/↓, 1/2/3, ⇧Tab, Ctrl-C) or use the keyboard's arrow keys, dictate with the built-in speech recognition (EN/DE), and run quick commands and the project's skills from a menu. Every command asks for confirmation first.
 - **Screenshots both ways.** Claude sessions can share images with you, and they show up on the session's card. You can upload images, or take photos on a phone, and their paths go into your next message.
 - **Cron jobs.** View, create, edit, pause and run the host user's crontab jobs, with schedules in plain English, next and last runs, and their logs.
 - **Usage limits and RAM.** Shows the 5-hour and weekly Claude usage windows in the header, and how much of the server's memory is in use.
@@ -136,7 +136,7 @@ Sessions are grouped by project family: the pane's folder under `PROJECTS_DIR`, 
 
 Actions on a card:
 
-- **Open** shows the terminal. On desktop Enter sends and Shift+Enter adds a new line; on phones Enter adds a new line and the Send button sends, and multi-line messages are sent as a single paste. Each terminal has its own URL (`<BASE_PATH>/t/<session>`), so you can bookmark or share it, Back closes it and a reload keeps it open. Unsent text is kept per session, ↑ in an empty box recalls your earlier messages, and Esc doesn't close the terminal while you're writing.
+- **Open** shows the terminal. On desktop Enter sends and Shift+Enter adds a new line; on phones Enter adds a new line and the Send button sends, and multi-line messages are sent as a single paste. Each terminal has its own URL (`<BASE_PATH>/t/<session>`), so you can bookmark or share it, Back closes it and a reload keeps it open. The arrow keys go to the session unless there is text in the box, where they move the caret as usual. Unsent text is kept per session, Alt+↑ recalls your earlier messages, and Esc doesn't close the terminal while you're writing.
 - **Commands ▾ / ⋯** run quick commands (`/clear`, `/compact`, `/model …`, `/usage`, …) and, for Claude sessions, skills. The skills come from the project's `.claude/skills` and `.claude/commands` (from the session's folder up to `PROJECTS_DIR`) and from your personal `~/.claude/skills`. You can add arguments in the confirmation box. The quick commands are `COMMANDS` in `web/index.html`.
 - **GitHub icon** opens the repository's issues, based on the `origin` remote. SSH host aliases such as `github-myorg` are mapped to github.com.
 - **Hide** removes a session from the board while it keeps running. A hidden session is identified by its name and creation time, so a new session with the same name shows up again.
