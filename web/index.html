@@ -294,6 +294,14 @@
   .dhead b { font-size: 15px; }
   .dhead .spacer { flex: 1; }
   .dbody { flex: 1; overflow: auto; padding: 12px 16px; white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.45; }
+  .fold .fh { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fold .fh:hover { background: #ffffff10; }
+  .fold .fh .chev { opacity: .6; width: 1em; }
+  .fold .fn { opacity: .5; }
+  .fold .fb { display: none; }
+  .fold.open .fb { display: block; }
+  .fold.open .fh { white-space: pre-wrap; overflow: visible; }
+  .fold.open .chev { transform: rotate(90deg); }
   .composer { border-top: 1px solid #ffffff22; padding: 8px 12px 12px; background: #00000033; display: flex; flex-direction: column; gap: 8px; }
   .keys { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
   .keys button {
@@ -1192,6 +1200,36 @@ document.querySelectorAll("#kind button").forEach((b) => b.onclick = () => {
 $("#q").oninput = () => (view === "cron" ? renderCron() : view === "shots" ? renderShots() : render());
 
 /* ---- full output modal ---- */
+/* Bash calls fold to their one-line command; click to show the output. A call is a "● Bash(…)" line plus the
+   indented lines under it (the ⎿ result). Open state is kept by command text + occurrence, as lines shift with scrollback. */
+const bashOpen = new Set();
+function foldBash(lines) {
+  const plain = (h) => h.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const seen = {}, out = [];
+  let text = [];
+  const flush = () => { if (text.length) { out.push(text.join("\n") + "\n"); text = []; } };
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^[●⏺]\s*Bash\(/.test(plain(lines[i]))) { text.push(lines[i]); continue; }
+    let j = i + 1;
+    while (j < lines.length && /^\s+\S/.test(plain(lines[j]))) j++;
+    const key = plain(lines[i]); seen[key] = (seen[key] || 0) + 1;
+    const id = key + "#" + seen[key], n = j - i - 1, open = bashOpen.has(id);
+    flush();
+    out.push(`<div class="fold${open ? " open" : ""}" data-fold="${esc(id)}"><div class="fh"><span class="chev">▸</span> ${lines[i]}${n && !open ? `<span class="fn"> +${n} line${n > 1 ? "s" : ""}</span>` : ""}</div>` +
+      (n ? `<div class="fb">${lines.slice(i + 1, j).join("\n")}</div>` : "") + "</div>");
+    i = j - 1;
+  }
+  flush();
+  return out.join("").replace(/\n$/, "");
+}
+$("#dbody").addEventListener("click", (e) => {
+  const f = e.target.closest(".fold");
+  if (!f || !getSelection().isCollapsed) return;
+  const on = f.classList.toggle("open"), id = f.dataset.fold;
+  on ? bashOpen.add(id) : bashOpen.delete(id);
+  paneHtml = "";  // re-render next poll so the "+N lines" hint matches
+  loadPane();
+});
 let paneName = null, paneTimer = null, follow = true, paneHtml = "";
 function setFollow(on) { follow = on; $("#dfollow").textContent = on ? "Following" : "Paused"; }
 async function loadPane() {
@@ -1201,7 +1239,7 @@ async function loadPane() {
   try { j = await (await fetch(BASE + "/api/pane?s=" + encodeURIComponent(name), { cache: "no-store" })).json(); }
   catch { return; }  // offline for a moment: keep what's shown, the next poll retries
   if (name !== paneName) return;
-  const el = $("#dbody"), html = j.html ? j.html.join("\n") : esc(j.error || "error");  // escaped and colourised server-side
+  const el = $("#dbody"), html = j.html ? foldBash(j.html) : esc(j.error || "error");  // escaped and colourised server-side
   // Only touch the DOM when something changed, and not while you're selecting text in it (it would drop the selection).
   const sel = getSelection();
   if (html === paneHtml || (!sel.isCollapsed && el.contains(sel.anchorNode))) return;
