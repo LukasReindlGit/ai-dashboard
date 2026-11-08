@@ -1212,6 +1212,9 @@ function foldBash(lines) {
     if (!/^[●⏺]\s*Bash\(/.test(plain(lines[i]))) { text.push(lines[i]); continue; }
     let j = i + 1;
     while (j < lines.length && /^\s+\S/.test(plain(lines[j]))) j++;
+    // Still being written or run (no result yet, or "Running…"): leave it as plain text, folding a moving target makes the view jump.
+    const body = lines.slice(i + 1, j).map(plain).join("\n");
+    if (j === i + 1 || /Running…|Running\.\.\.|esc to interrupt/.test(body)) { text.push(...lines.slice(i, j)); i = j - 1; continue; }
     const key = plain(lines[i]); seen[key] = (seen[key] || 0) + 1;
     const id = key + "#" + seen[key], n = j - i - 1, open = bashOpen.has(id);
     flush();
