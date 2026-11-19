@@ -1365,16 +1365,16 @@ $("#dlg").addEventListener("keydown", (e) => {
   if (e.target === msg && msg.value) return;
   e.preventDefault(); pressKey(k);
 });
-/* Ctrl+←/→ jumps to the previous/next terminal, in the order the cards are shown on the dashboard. */
+/* Ctrl+Shift+←/→ jumps to the previous/next terminal, in the order the cards are shown on the dashboard. */
 $("#dlg").addEventListener("keydown", (e) => {
-  if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.isComposing || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+  if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey || e.isComposing || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
   const ids = [...document.querySelectorAll(".cfoot .open")].map((b) => b.dataset.s);
   if (ids.length < 2) return;
   e.preventDefault();
   const i = ids.indexOf(paneName), step = e.key === "ArrowRight" ? 1 : -1;
   openPane(ids[i < 0 ? 0 : (i + step + ids.length) % ids.length]);
 });
-if (!TOUCH) msg.placeholder = "Type or dictate… Enter sends, Shift+Enter new line, arrows go to the session, Ctrl+←/→ other terminal, Alt+↑ last message";
+if (!TOUCH) msg.placeholder = "Type or dictate… Enter sends, Shift+Enter new line, arrows go to the session, Ctrl+Shift+←/→ other terminal, Alt+↑ last message";
 let sending = false;
 $("#sendf").onsubmit = async (e) => {
   e.preventDefault();
