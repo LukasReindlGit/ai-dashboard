@@ -7,7 +7,7 @@ ARG BASE_IMAGE=ubuntu:22.04
 FROM ${BASE_IMAGE}
 
 RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tmux python3 python3-qrcode \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tmux python3 python3-qrcode ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
