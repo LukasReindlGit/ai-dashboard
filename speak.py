@@ -43,6 +43,19 @@ CHROME = re.compile(r"^\s*$|^[\s─━│]+$|^\s*❯|⏵⏵|shift\+tab|esc to in
 USER_PROMPT = re.compile(r"^❯\s+\S")
 
 
+def trim_tail(lines):
+    """Index where the content ends: below it are the spinner, the input box (one ❯ line: empty, a draft or a
+    queued message) and the status line. A second ❯ line is the prompt the user sent, so it stays."""
+    end, boxed = len(lines), False
+    while end and CHROME.search(lines[end - 1]):
+        if lines[end - 1].lstrip().startswith("❯"):
+            if boxed:
+                break
+            boxed = True
+        end -= 1
+    return end
+
+
 def last_answer(lines, state):
     """The text a spoken summary should cover: a finished turn is everything after the last prompt the
     user sent (without the input box and status lines below it); a blocked session shows its question
@@ -51,15 +64,10 @@ def last_answer(lines, state):
     if state == "attention":
         tail = [l for l in lines if l.strip()][-40:]
     elif state == "start":  # the request that was just sent: the last prompt line above the spinner and input box
-        end = len(lines)
-        while end and CHROME.search(lines[end - 1]):
-            end -= 1
+        end = trim_tail(lines)
         tail = [l.strip()[1:].strip() for l in lines[:end] if USER_PROMPT.match(l.strip())][-1:]
     else:
-        end = len(lines)
-        while end and CHROME.search(lines[end - 1]):
-            end -= 1
-        hist = lines[:end]
+        hist = lines[:trim_tail(lines)]
         start = max((i for i, l in enumerate(hist) if USER_PROMPT.match(l.strip())), default=-1)
         tail = [l for l in hist[start + 1:] if l.strip() and not CHROME.search(l)]
     return "\n".join(tail)[-MAX_INPUT:]
@@ -76,7 +84,7 @@ def summarize(lines, state):
     req = urllib.request.Request(
         "https://api.anthropic.com/v1/messages",
         data=json.dumps({
-            "model": MODEL, "max_tokens": 60, "system": PROMPT,
+            "model": MODEL, "max_tokens": 120, "thinking": {"type": "disabled"}, "system": PROMPT,
             "messages": [{"role": "user", "content": f"{KINDS[state]}\n\n<terminal>\n{body}\n</terminal>"}],
         }).encode(),
         headers={"x-api-key": API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"})
