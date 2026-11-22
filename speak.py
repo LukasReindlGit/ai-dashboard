@@ -16,9 +16,10 @@ PROMPT = """You turn the terminal output of a coding assistant session into a sh
 The text will be read aloud by a text-to-speech voice to the developer who started the session.
 
 Rules:
-- At most two short sentences, plain words, no markdown.
+- At most two or three short sentences, plain words, no markdown.
 - Never read out code, file paths, commands, hashes, URLs or tables. Describe them ("a few files", "the test suite").
 - Say what was done, and put anything that failed, is unfinished or needs a decision first.
+- If the answer ends by asking the developer to choose or confirm something, always say what the decision is.
 - If the session is waiting for a permission or an answer, say that first and what it asks, as a question.
 - Answer in the language the session output is mostly written in.
 - Output only the sentences to speak."""
@@ -33,17 +34,27 @@ def plain(lines):
     return [html.unescape(re.sub(r"<[^>]*>", "", l)) for l in lines]
 
 
+# What Claude Code draws around an answer: the input box (a draft or queued message starts with ❯),
+# its borders, the status line, the spinner / "Cogitated for 28s" line.
+CHROME = re.compile(r"^\s*$|^[\s─━│]+$|^\s*❯|⏵⏵|shift\+tab|esc to interrupt|ctrl\+o to expand|← for agents|↓ to manage"
+                    r"|^\s*(Opus|Sonnet|Haiku|Fable)\b.*\b\d+h\b|^\s*[✻✶✽✢·*]\s+\S+.*(…|\bfor \d+)|^\s*◐")
+USER_PROMPT = re.compile(r"^❯\s+\S")
+
+
 def last_answer(lines, state):
-    """The text a spoken summary should cover: a finished turn is everything after the last prompt
-    (above the input box); a blocked session shows its question right at the bottom."""
+    """The text a spoken summary should cover: a finished turn is everything after the last prompt the
+    user sent (without the input box and status lines below it); a blocked session shows its question
+    right at the bottom."""
     lines = [l.rstrip() for l in lines]
     if state == "attention":
         tail = [l for l in lines if l.strip()][-40:]
     else:
-        borders = [i for i, l in enumerate(lines) if re.match(r"^─{20,}", l.strip())]
-        hist = lines[: borders[-2]] if len(borders) >= 2 else lines
-        start = max((i for i, l in enumerate(hist) if re.match(r"^❯\s+\S", l.strip())), default=-1)
-        tail = [l for l in hist[start + 1:] if l.strip()]
+        end = len(lines)
+        while end and CHROME.search(lines[end - 1]):
+            end -= 1
+        hist = lines[:end]
+        start = max((i for i, l in enumerate(hist) if USER_PROMPT.match(l.strip())), default=-1)
+        tail = [l for l in hist[start + 1:] if l.strip() and not CHROME.search(l)]
     return "\n".join(tail)[-MAX_INPUT:]
 
 
