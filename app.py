@@ -30,6 +30,7 @@ import cron
 import host
 import remote
 import shots
+import speak
 
 PORT = int(os.environ.get("PORT", "8000"))
 BASE = os.environ.get("BASE_PATH", "/ai").rstrip("/")
@@ -556,6 +557,16 @@ class Handler(BaseHTTPRequestHandler):
             if r == "/api/color":
                 set_color(str(body.get("color") or ""))
                 return reply(200, {"ok": True})
+            if r == "/api/speak":  # {s, state}: a sentence or two to read aloud about that session
+                mid, name = remote.split(str(body.get("s") or ""))
+                if mid:
+                    lines = remote.pane(mid, name)[-400:]
+                elif name in host.session_names():
+                    lines = host.pane_html(name, 400)
+                else:
+                    return reply(404, {"error": "no such session"})
+                state = "attention" if body.get("state") == "attention" else "idle"
+                return reply(200, {"ok": True, "text": speak.summarize(lines, state)})
             if r.startswith("/api/cron/"):
                 if not cron.available():
                     return reply(400, {"error": "the crontab is not mounted or not writable"})

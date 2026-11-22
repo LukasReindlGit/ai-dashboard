@@ -11,7 +11,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY app.py auth.py cron.py host.py remote.py shots.py ./
+COPY app.py auth.py cron.py host.py remote.py shots.py speak.py ./
 COPY agent/ ./agent/
 COPY web/ ./web/
 COPY skill/ ./skill/

@@ -10,6 +10,7 @@ session is doing and answer it from any browser, including your phone.
 
 - **Live session board.** Every tmux session on the host, grouped by project, refreshed every 5 seconds. Claude sessions show whether they are *working*, *waiting for you* or *need input* (a permission prompt), along with the last prompt and the current spinner. Batch runs show their progress, the current issue and a timeline of merged and failed issues, and say when they are sleeping because of a usage limit.
 - **Terminal in the browser.** Open any session to see its last 400 lines live. You can type into it, press keys (Esc, ↑/↓, 1/2/3, ⇧Tab, Ctrl-C) or use the keyboard's arrow keys, dictate with the built-in speech recognition (EN/DE), and run quick commands and the project's skills from a menu. Every command asks for confirmation first.
+- **Spoken summaries.** The speaker button in the header reads a Claude session's finished turn, or the permission prompt it is blocked on, aloud, in a sentence or two. Claude Haiku writes the sentences (code, paths and tables are described, not read), and the browser's built-in speech synthesis speaks them, so it sounds robotic but costs nothing beyond a fraction of a cent per turn. Needs `ANTHROPIC_API_KEY` in `.env`. Starting dictation stops the speech.
 - **Screenshots both ways.** Claude sessions can share images with you, and they show up on the session's card. You can upload images, or take photos on a phone, and their paths go into your next message.
 - **Cron jobs.** View, create, edit, pause and run the host user's crontab jobs, with schedules in plain English, next and last runs, and their logs.
 - **Usage limits and RAM.** Shows the 5-hour and weekly Claude usage windows in the header, and how much of the server's memory is in use.
@@ -56,6 +57,7 @@ All host-specific settings are in `.env`. `.env.example` documents each one.
 | `PROJECTS_DIR` | Folder with one subfolder per project, mounted read-only. It is used for grouping, the new-session list, project skills and the issue links. |
 | `EXTRA_ROOTS` | More folders like `PROJECTS_DIR`, `:`-separated (optional). Mount each one read-only at the same path in a `docker-compose.override.yml`, see below. |
 | `CLAUDE_DIR` | That user's `~/.claude`. It provides personal skills, the usage-limit file and the screenshot skill. |
+| `ANTHROPIC_API_KEY`, `SPEAK_MODEL` | API key for the spoken summaries (default model `claude-haiku-5-5`). Without a key the speaker button shows an error. |
 | `IDLE_SLEEP_MIN` | Minutes before an idle Claude session is put to sleep (default 1, `0` = never). Waking one takes 1–2 s. |
 | `SHOTS_DIR`, `SHOTS_KEEP_DAYS`, `SHOTS_MAX_MB` | Where screenshots are stored (default `CLAUDE_DIR/screenshots`), how long they are kept (14 days) and the size cap (500 MB). |
 | `CRON_USER`, `CRON_SPOOL`, `LOG_GROUP` | The crontab the cron view edits, and the group that may read `/var/log/syslog` (`adm`, gid 4). |

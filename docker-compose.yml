@@ -66,6 +66,8 @@ services:
       HOST_LOG_DIR: /hostlog
       SHOTS_DIR: ${SHOTS_DIR:-${CLAUDE_DIR}/screenshots}
       IDLE_SLEEP_MIN: ${IDLE_SLEEP_MIN:-1}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      SPEAK_MODEL: ${SPEAK_MODEL:-claude-haiku-5-5}
       SHOTS_KEEP_DAYS: ${SHOTS_KEEP_DAYS:-14}
       SHOTS_MAX_MB: ${SHOTS_MAX_MB:-500}
       SKILL_DIR: ${CLAUDE_DIR}/skills/dashboard-screenshots
