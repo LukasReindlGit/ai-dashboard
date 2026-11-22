@@ -209,7 +209,7 @@ AGENT_FILES = {"install.sh": remote.AGENT_DIR / "install.sh", "aidash_agent.py":
 AGENT_MAX = 16 * 1024 * 1024  # what an agent may post (uncompressed): a terminal's whole scrollback fits
 
 CSP = ("default-src 'none'; script-src {script}; style-src 'unsafe-inline'; img-src 'self' data:; "
-       "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+       "connect-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -357,6 +357,8 @@ class Handler(BaseHTTPRequestHandler):
             nonce = secrets.token_urlsafe(16)
             page = DASH_HTML.replace("{{BASE}}", BASE).replace("{{BUILD}}", BUILD).replace("{{COLOR}}", get_color()).replace("<script>", f'<script nonce="{nonce}">', 1)
             return self.send(200, page, nonce=nonce)
+        if r == "/tick.js":  # a worker's timer: not throttled in a background tab like the page's own timers
+            return self.send(200, "setInterval(() => postMessage(0), 5000);", "text/javascript")
         if r == "/api/sessions":
             sessions, error = all_sessions()
             data = {"ok": not error, "now": int(time.time()), "sessions": sessions, "limits": read_limits()}

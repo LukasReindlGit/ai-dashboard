@@ -2188,6 +2188,8 @@ setInterval(() => { if (view === "cron" && !document.hidden && !document.querySe
   if (Date.now() - cronAt > 30000) loadCron(); else renderCron(); } }, 5000);
 refresh().then(() => { const name = paneOfPath(); if (name) openPane(name, true); });
 setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+// A hidden tab's own timers are throttled to about once a minute, so with speech on for a session a worker keeps the polling going.
+try { new Worker(BASE + "/tick.js").onmessage = () => { if (document.hidden && speakIds.size) refresh(); }; } catch {}
 setInterval(tick, 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 </script>
