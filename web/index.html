@@ -136,6 +136,7 @@
   .star:hover { opacity: 1; }
   .star.on { color: var(--warn-dot); opacity: 1; }
   .star + .badge { margin-left: 0; }
+  .star.spk { margin-left: auto; margin-right: 6px; font-size: 14px; } .star.spk + .star { margin-left: 0; }
   .group.starred > h2 .ico { color: var(--warn-dot); }
   .group h2 .count { background: var(--idle-bg); color: var(--muted); border-radius: 10px; padding: 0 8px; font-size: 11px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; }
@@ -517,7 +518,6 @@
     <div class="limits" id="limits"></div>
     <span class="live" id="live"><i></i><span id="updated">connecting…</span></span>
     <button class="hbtn" id="machbtn" title="Other machines whose sessions show here"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="hide-sm">Machines</span><span id="machn"></span></button>
-    <button class="hbtn" id="speakbtn" style="display:none" title="Read finished turns and prompts aloud" aria-label="Speak"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path class="waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><path class="mute" d="m16 9 5 6m0-6-5 6"/></svg><span class="hide-sm">Speak</span></button>
     <button class="hbtn hide-sm" id="theme" title="Toggle theme">◐</button>
     <a class="hbtn" href="{{BASE}}/logout">Sign out</a>
   </div>
@@ -557,6 +557,7 @@
     <div class="dhead">
       <b id="dtitle"></b><span id="dsub" style="opacity:.75;font-size:12px"></span>
       <span class="spacer"></span>
+      <button class="hbtn" id="dspeak" style="display:none" title="Read this session's finished turns and prompts aloud" aria-label="Speak"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path class="waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><path class="mute" d="m16 9 5 6m0-6-5 6"/></svg><span class="hide-sm">Speak</span></button>
       <a class="hbtn" id="dgit" target="_blank" rel="noopener" title="Open the repo's issues"><span id="dgiticon"></span><span class="hide-sm">Issues</span></a>
       <button class="hbtn" id="dshots" title="Screenshots of this session"></button>
       <button class="hbtn" id="dcmds">Commands ▾</button>
@@ -1053,6 +1054,7 @@ function card(s, now) {
         <div class="cname" data-collapse="${id}" title="Collapse / expand">${esc(s.name)}</div>
         <div class="csub">${s.machine ? `<span class="pill mach" title="On the machine ${esc(machineName(s.machine))}">${PC_SVG}${esc(machineName(s.machine))}</span>` : ""}<span class="pill">${esc(s.project)}</span>${s.hidden ? '<span class="pill hid">hidden</span>' : ""}${s.kind}${s.attached ? " · attached" : ""}${s.windows > 1 ? ` · ${s.windows} windows` : ""}</div>
       </div>
+      ${TTS && s.kind === "claude" ? `<button class="star spk${speakIds.has(s.id) ? " on" : ""}" data-speak="${id}" title="${speakIds.has(s.id) ? "Stop reading this session aloud" : "Read this session's finished turns and prompts aloud"}" aria-label="Speak">${speakIds.has(s.id) ? "🔊" : "🔈"}</button>` : ""}
       <button class="star${s.starred ? " on" : ""}" data-star="${id}" title="${s.starred ? "Unstar" : "Star: show it in Starred, at the top"}" aria-label="${s.starred ? "Unstar" : "Star"}">${s.starred ? "★" : "☆"}</button>
       <span class="badge b-${s.state}"><i></i>${esc(s.label)}</span>
     </div>
@@ -1165,6 +1167,8 @@ function render() {
 $("#groups").addEventListener("click", (e) => {
   const sh = e.target.closest("[data-shots]");
   if (sh) { const s = byId(sh.dataset.shots); if (s) openViewer(sessionShots(s), +sh.dataset.i); return; }
+  const sp = e.target.closest("[data-speak]");
+  if (sp) { const s = byId(sp.dataset.speak); if (s) toggleSpeak(s); return; }
   const st = e.target.closest("[data-star]");
   if (st) { const s = byId(st.dataset.star); if (s) setStarred(s, !s.starred); return; }
   const g = e.target.closest("[data-group]"), c = e.target.closest("[data-collapse]"), o = e.target.closest("[data-open]");
@@ -1272,7 +1276,7 @@ function openPane(name, fromUrl) {  // name: the session's id
   $("#dgit").style.display = s?.issues_url ? "" : "none";
   if (s?.issues_url) $("#dgit").href = s.issues_url;
   updatePaneShots(); hidePip();
-  loadDraft();
+  loadDraft(); syncPaneSpeak();
   if (!$("#dlg").open) $("#dlg").showModal();
   if (!TOUCH) { msg.focus(); msg.setSelectionRange(msg.value.length, msg.value.length); }
   loadPane();
@@ -1461,13 +1465,14 @@ $("#mic").onclick = () => {
   if (!TOUCH) msg.focus();
 };
 
-/* ---- spoken summaries: when a Claude session finishes a turn or needs you, the server has Haiku
-   write a sentence or two (/api/speak) and the browser reads them with its built-in speech synthesis. ---- */
+/* ---- spoken summaries, per session: with the speaker on for a Claude session, the server has Haiku write
+   a sentence or two when it finishes a turn or needs you (/api/speak) and the browser reads them with its
+   built-in speech synthesis. The choice is kept in this browser. ---- */
 const TTS = "speechSynthesis" in window;
-let speakOn = false, speakGen = 0;
-try { speakOn = TTS && localStorage.getItem("aidash-speak") === "1"; } catch {}
+let speakGen = 0;
+const speakIds = new Set();
+try { JSON.parse(localStorage.getItem("aidash-speak-ids") || "[]").forEach((x) => speakIds.add(x)); } catch {}
 const speakSeen = new Map();  // session id -> {state, worked, idle}: what the previous polls showed
-function syncSpeakBtn() { const b = $("#speakbtn"); b.classList.toggle("on", speakOn); b.setAttribute("aria-pressed", speakOn); }
 function cancelSpeech() { speakGen++; if (TTS) speechSynthesis.cancel(); }
 function say(text) {
   const u = new SpeechSynthesisUtterance(text);
@@ -1479,27 +1484,35 @@ async function speakAbout(s, state) {
   const gen = speakGen;
   try {
     const { text } = await post("/api/speak", { s: s.id, state });
-    if (text && speakOn && gen === speakGen) say(`${s.name}: ${text}`);
-  } catch (e) { toast("Speak: " + e.message, true); if (/ANTHROPIC_API_KEY/.test(e.message)) setSpeak(false); }
+    if (text && speakIds.has(s.id) && gen === speakGen) say(`${s.name}: ${text}`);
+  } catch (e) { toast("Speak: " + e.message, true); if (/ANTHROPIC_API_KEY/.test(e.message)) setSpeak(s, false); }
 }
 function announce() {
-  if (!speakOn || !data) return;
-  const first = !speakSeen.size;
+  if (!data) return;
   for (const s of data.sessions) {
+    if (!speakIds.has(s.id)) { speakSeen.delete(s.id); continue; }
     if (s.kind !== "claude" || s.asleep) { speakSeen.delete(s.id); continue; }
     const p = speakSeen.get(s.id) || { state: null, worked: false, idle: 0 };
     if (s.state === "working") { p.worked = true; p.idle = 0; }
-    else if (s.state === "attention") { if (p.state && p.state !== "attention" && !first) speakAbout(s, "attention"); p.idle = 0; }
+    else if (s.state === "attention") { if (p.state && p.state !== "attention") speakAbout(s, "attention"); p.idle = 0; }
     else if (s.state === "idle" && p.worked && ++p.idle >= 2) { p.worked = false; speakAbout(s, "idle"); }  // two polls: not just a gap between tool calls
     p.state = s.state; speakSeen.set(s.id, p);
   }
 }
-function setSpeak(on) {
-  speakOn = on && TTS; speakSeen.clear(); syncSpeakBtn();
-  try { localStorage.setItem("aidash-speak", speakOn ? "1" : "0"); } catch {}
-  if (speakOn) say("Speech on."); else cancelSpeech();
+function setSpeak(s, on) {
+  on ? speakIds.add(s.id) : speakIds.delete(s.id);
+  speakSeen.delete(s.id);
+  try { localStorage.setItem("aidash-speak-ids", JSON.stringify([...speakIds])); } catch {}
+  if (on) say(`Speech on for ${s.name}.`); else if (!speakIds.size) cancelSpeech();
+  render(); syncPaneSpeak();
 }
-if (TTS) { $("#speakbtn").style.display = ""; $("#speakbtn").onclick = () => setSpeak(!speakOn); syncSpeakBtn(); }
+const toggleSpeak = (s) => setSpeak(s, !speakIds.has(s.id));
+function syncPaneSpeak() {
+  const s = paneName && byId(paneName), b = $("#dspeak");
+  b.style.display = TTS && s?.kind === "claude" ? "" : "none";
+  b.classList.toggle("on", !!s && speakIds.has(s.id));
+}
+$("#dspeak").onclick = () => { const s = byId(paneName); if (s) toggleSpeak(s); };
 
 /* ---- hidden toggle & new session ---- */
 $("#showhidden").onclick = () => { showHidden = !showHidden; render(); };
