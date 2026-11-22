@@ -11,22 +11,24 @@ import urllib.request
 API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
 MODEL = os.environ.get("SPEAK_MODEL", "claude-haiku-5-5")
 MAX_INPUT = 6000
+STATES = ("start", "idle", "attention")
 
-PROMPT = """You turn the terminal output of a coding assistant session into a short spoken notification.
-The text will be read aloud by a text-to-speech voice to the developer who started the session.
+PROMPT = """You are the voice of a coding assistant, talking to the developer who works with it. Your lines are read aloud by a text-to-speech voice, so it should feel like a short spoken conversation between two colleagues.
 
 Rules:
-- At most two or three short sentences, plain words, no markdown.
-- Never read out code, file paths, commands, hashes, URLs or tables. Describe them ("a few files", "the test suite").
-- Say what was done, and put anything that failed, is unfinished or needs a decision first.
-- If the answer ends by asking the developer to choose or confirm something, always say what the decision is.
-- If the session is waiting for a permission or an answer, say that first and what it asks, as a question.
-- Answer in the language the session output is mostly written in.
-- Output only the sentences to speak."""
+- One short sentence, at most 12 words. Casual and direct, like talking, not writing. No markdown.
+- Never read out code, file paths, commands, hashes, URLs or tables. Describe them in a few words.
+- Failures, open problems and decisions come first and are never left out.
+- Speak as the assistant ("I", "I've", "Want me to...?"), never about "the assistant" or "the session".
+- Answer in the language the developer wrote or the output is mostly written in.
+- Output only the sentence to speak."""
 
 KINDS = {
-    "idle": "The assistant finished its turn and waits for the developer. Summarise what it did or answered.",
-    "attention": "The assistant is blocked on a permission prompt or a question. Say what it wants to do or ask.",
+    "start": "The developer just sent the request below and the assistant starts on it now. Acknowledge it in at most 8 words, "
+             "like 'On it, fixing the login bug.' Do not answer or solve it.",
+    "idle": "The assistant finished its turn and waits for the developer. Say what happened in one short sentence. "
+            "If it ends with a question or a choice for the developer, ask that instead.",
+    "attention": "The assistant is blocked on a permission prompt or a question. Ask it in one short sentence.",
 }
 
 
@@ -48,6 +50,11 @@ def last_answer(lines, state):
     lines = [l.rstrip() for l in lines]
     if state == "attention":
         tail = [l for l in lines if l.strip()][-40:]
+    elif state == "start":  # the request that was just sent: the last prompt line above the spinner and input box
+        end = len(lines)
+        while end and CHROME.search(lines[end - 1]):
+            end -= 1
+        tail = [l.strip()[1:].strip() for l in lines[:end] if USER_PROMPT.match(l.strip())][-1:]
     else:
         end = len(lines)
         while end and CHROME.search(lines[end - 1]):
@@ -59,6 +66,8 @@ def last_answer(lines, state):
 
 
 def summarize(lines, state):
+    if state not in STATES:
+        raise ValueError("unknown state")
     if not API_KEY:
         raise RuntimeError("spoken summaries need ANTHROPIC_API_KEY in .env")
     body = last_answer(plain(lines), state)
@@ -67,8 +76,8 @@ def summarize(lines, state):
     req = urllib.request.Request(
         "https://api.anthropic.com/v1/messages",
         data=json.dumps({
-            "model": MODEL, "max_tokens": 160, "system": PROMPT,
-            "messages": [{"role": "user", "content": f"{KINDS.get(state, KINDS['idle'])}\n\n<terminal>\n{body}\n</terminal>"}],
+            "model": MODEL, "max_tokens": 60, "system": PROMPT,
+            "messages": [{"role": "user", "content": f"{KINDS[state]}\n\n<terminal>\n{body}\n</terminal>"}],
         }).encode(),
         headers={"x-api-key": API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"})
     try:
@@ -76,4 +85,4 @@ def summarize(lines, state):
             out = json.load(r)
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"Anthropic API error {e.code}") from None
-    return "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text").strip()[:600]
+    return "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text").strip()[:300]

@@ -567,7 +567,7 @@ class Handler(BaseHTTPRequestHandler):
                     lines = host.pane_html(name, 400)
                 else:
                     return reply(404, {"error": "no such session"})
-                state = "attention" if body.get("state") == "attention" else "idle"
+                state = body.get("state") if body.get("state") in speak.STATES else "idle"
                 return reply(200, {"ok": True, "text": speak.summarize(lines, state)})
             if r.startswith("/api/cron/"):
                 if not cron.available():

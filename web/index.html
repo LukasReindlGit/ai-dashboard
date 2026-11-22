@@ -1493,7 +1493,11 @@ function announce() {
     if (!speakIds.has(s.id)) { speakSeen.delete(s.id); continue; }
     if (s.kind !== "claude" || s.asleep) { speakSeen.delete(s.id); continue; }
     const p = speakSeen.get(s.id) || { state: null, worked: false, idle: 0 };
-    if (s.state === "working") { p.worked = true; p.idle = 0; }
+    if (s.state === "working") {
+      // a new request starts: acknowledge it (not when it merely resumes after you answered a prompt, nor when the page just opened)
+      if (p.state && p.state !== "working" && p.state !== "attention") speakAbout(s, "start");
+      p.worked = true; p.idle = 0;
+    }
     else if (s.state === "attention") { if (p.state && p.state !== "attention") speakAbout(s, "attention"); p.idle = 0; }
     else if (s.state === "idle" && p.worked && ++p.idle >= 2) { p.worked = false; speakAbout(s, "idle"); }  // two polls: not just a gap between tool calls
     p.state = s.state; speakSeen.set(s.id, p);
