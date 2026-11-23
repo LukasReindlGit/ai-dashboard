@@ -4,10 +4,16 @@ with Claude Haiku through the Messages API (ANTHROPIC_API_KEY)."""
 import html
 import json
 import os
+from pathlib import Path
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
 
+LOG_FILE = Path(os.environ.get("STATE_DIR", "/data")) / "speak.log"
+LOG_MAX = 1 << 20   # the log is a rolling window: the oldest entries go once it passes 1 MB
+LOG_LOCK = threading.Lock()
 API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
 MODEL = os.environ.get("SPEAK_MODEL", "claude-haiku-5-5")
 MAX_INPUT = 6000
@@ -87,13 +93,44 @@ def last_answer(lines, state):
     return "\n".join(tail)[-MAX_INPUT:]
 
 
-def summarize(lines, state):
+def log(entry):
+    """One JSON line per request in data/speak.log (what Haiku was given and what it said), kept under 1 MB:
+    past the limit the oldest lines are dropped. Never breaks speaking if the disk is unwritable."""
+    line = json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S"), **entry}, ensure_ascii=False) + "\n"
+    try:
+        with LOG_LOCK:
+            LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(LOG_FILE, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as f:
+                f.write(line)
+            if LOG_FILE.stat().st_size > LOG_MAX:
+                lines = LOG_FILE.read_text(encoding="utf-8", errors="replace").splitlines(True)
+                keep, size = [], 0
+                for l in reversed(lines):  # keep the newest ~75%, so it isn't rewritten on every request
+                    size += len(l.encode())
+                    if size > LOG_MAX * 3 // 4:
+                        break
+                    keep.append(l)
+                tmp = LOG_FILE.with_suffix(".tmp")
+                tmp.write_text("".join(reversed(keep)), encoding="utf-8")
+                os.chmod(tmp, 0o600)
+                tmp.replace(LOG_FILE)
+    except OSError:
+        pass
+
+
+def summarize(lines, state, session=""):
+    """The sentence(s) to speak for a session; every call, empty ones and failures included, goes in the log."""
     if state not in STATES:
         raise ValueError("unknown state")
     if not API_KEY:
         raise RuntimeError("spoken summaries need ANTHROPIC_API_KEY in .env")
+    t0 = time.time()
+    entry = {"session": session, "state": state, "model": MODEL}
     body = last_answer(plain(lines), state)
+    entry["input"] = body
     if not body.strip():
+        log({**entry, "output": "", "note": "no answer text found, nothing spoken"})
         return ""
     req = urllib.request.Request(
         "https://api.anthropic.com/v1/messages",
@@ -105,6 +142,12 @@ def summarize(lines, state):
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             out = json.load(r)
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Anthropic API error {e.code}") from None
-    return "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text").strip()[:300]
+    except Exception as e:
+        err = f"Anthropic API error {e.code}" if isinstance(e, urllib.error.HTTPError) else f"{type(e).__name__}: {e}"
+        log({**entry, "ms": int((time.time() - t0) * 1000), "error": err})
+        raise RuntimeError(err) from None
+    text = "".join(b.get("text", "") for b in out.get("content", []) if b.get("type") == "text").strip()[:300]
+    log({**entry, "ms": int((time.time() - t0) * 1000), "output": text, "stop": out.get("stop_reason"),
+         "tokens": [out.get("usage", {}).get("input_tokens"), out.get("usage", {}).get("output_tokens")],
+         **({} if text else {"note": "the model returned no text, nothing spoken"})})
+    return text

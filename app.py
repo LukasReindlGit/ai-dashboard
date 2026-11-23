@@ -568,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     return reply(404, {"error": "no such session"})
                 state = body.get("state") if body.get("state") in speak.STATES else "idle"
-                return reply(200, {"ok": True, "text": speak.summarize(lines, state)})
+                return reply(200, {"ok": True, "text": speak.summarize(lines, state, str(body.get("s") or ""))})
             if r.startswith("/api/cron/"):
                 if not cron.available():
                     return reply(400, {"error": "the crontab is not mounted or not writable"})
