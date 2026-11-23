@@ -13,22 +13,23 @@ MODEL = os.environ.get("SPEAK_MODEL", "claude-haiku-5-5")
 MAX_INPUT = 6000
 STATES = ("start", "idle", "attention")
 
-PROMPT = """You are the voice of a coding assistant, talking to the developer who works with it. Your lines are read aloud by a text-to-speech voice, so it should feel like a short spoken conversation between two colleagues.
+PROMPT = """You are the voice of a coding assistant, talking to the developer who works with it. Your lines are read aloud by a text-to-speech voice, so they should sound like a short spoken conversation between two colleagues.
 
 Rules:
-- One short sentence, at most 12 words. Casual and direct, like talking, not writing. No markdown.
+- One or two short spoken sentences, 25 words at most in total. Casual and direct, no markdown.
+- Brevity never wins over safety. Always say, before anything that went well: what failed or is still broken, anything irreversible or risky (deleted data, no way back, production, money, security), and anything that waits for the developer's decision or check.
+- Use only what the output itself says. Never add warnings, risks, advice, offers or questions of your own: if the output does not mention a problem, there is none to report.
 - Never read out code, file paths, commands, hashes, URLs or tables. Describe them in a few words.
-- Failures, open problems and decisions come first and are never left out.
-- Speak as the assistant ("I", "I've", "Want me to...?"), never about "the assistant" or "the session".
-- Answer in the language the developer wrote or the output is mostly written in.
-- Output only the sentence to speak."""
+- Speak as the assistant ("I", "I've"), never about "the assistant" or "the session".
+- Answer in the language the output is mostly written in.
+- Output only what to speak."""
 
 KINDS = {
     "start": "The developer just sent the request below and the assistant starts on it now. Acknowledge it in at most 8 words, "
              "like 'On it, fixing the login bug.' Do not answer or solve it.",
-    "idle": "The assistant finished its turn and waits for the developer. Say what happened in one short sentence. "
-            "If it ends with a question or a choice for the developer, ask that instead.",
-    "attention": "The assistant is blocked on a permission prompt or a question. Ask it in one short sentence.",
+    "idle": "The assistant finished its turn and waits for the developer. Tell the developer what matters: problems and "
+            "risks first, then the result, then the decision that waits for them, if there is one.",
+    "attention": "The assistant is blocked on a permission prompt or a question. Say what it wants to do or ask, and why it matters if the output says so.",
 }
 
 
@@ -40,6 +41,7 @@ def plain(lines):
 # its borders, the status line, the spinner / "Cogitated for 28s" line.
 CHROME = re.compile(r"^\s*$|^[\s─━│]+$|^\s*❯|⏵⏵|shift\+tab|esc to interrupt|ctrl\+o to expand|← for agents|↓ to manage"
                     r"|^\s*(Opus|Sonnet|Haiku|Fable)\b.*\b\d+h\b|^\s*[✻✶✽✢·*]\s+\S+.*(…|\bfor \d+)|^\s*◐")
+TOOL_CALL = re.compile(r"^●\s+[A-Za-z_][\w.:-]*\(")
 USER_PROMPT = re.compile(r"^❯\s+\S")
 
 
@@ -69,7 +71,15 @@ def last_answer(lines, state):
     else:
         hist = lines[:trim_tail(lines)]
         start = max((i for i, l in enumerate(hist) if USER_PROMPT.match(l.strip())), default=-1)
-        tail = [l for l in hist[start + 1:] if l.strip() and not CHROME.search(l)]
+        turn = hist[start + 1:]
+        # the last message: after the last tool call and its result block, so tool output and
+        # "I'll do X next" narration don't bury what the developer needs to hear
+        calls = [i for i, l in enumerate(turn) if TOOL_CALL.match(l)]
+        if calls:
+            final = next((i for i in range(calls[-1] + 1, len(turn)) if re.match(r"^●\s", turn[i])), None)
+            if final is not None:
+                turn = turn[final:]
+        tail = [l for l in turn if l.strip() and not CHROME.search(l)]
     return "\n".join(tail)[-MAX_INPUT:]
 
 
@@ -84,7 +94,7 @@ def summarize(lines, state):
     req = urllib.request.Request(
         "https://api.anthropic.com/v1/messages",
         data=json.dumps({
-            "model": MODEL, "max_tokens": 120, "thinking": {"type": "disabled"}, "system": PROMPT,
+            "model": MODEL, "max_tokens": 150, "thinking": {"type": "disabled"}, "system": PROMPT,
             "messages": [{"role": "user", "content": f"{KINDS[state]}\n\n<terminal>\n{body}\n</terminal>"}],
         }).encode(),
         headers={"x-api-key": API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json"})
