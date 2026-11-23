@@ -19,10 +19,13 @@ Rules:
 - One or two short spoken sentences, 25 words at most in total. Casual and direct, no markdown.
 - Brevity never wins over safety. Always say, before anything that went well: what failed or is still broken, anything irreversible or risky (deleted data, no way back, production, money, security), and anything that waits for the developer's decision or check.
 - Use only what the output itself says. Never add warnings, risks, advice, offers or questions of your own: if the output does not mention a problem, there is none to report.
-- Never read out code, file paths, commands, hashes, URLs or tables. Describe them in a few words.
+- Plain everyday language, as if telling a colleague across the desk. No identifiers or jargon: no file or function names, commands, version numbers, ticket or package labels (like "WP2"), tool names, shot or line numbers, hashes, URLs. Say what they are in ordinary words ("the first task", "the video checker", "the new version"), or leave them out.
+- Give only the one or two points that matter most. Skip lists of tasks, numbers and internal details.
 - Speak as the assistant ("I", "I've"), never about "the assistant" or "the session".
 - Answer in the language the output is mostly written in.
-- Output only what to speak."""
+- Output only what to speak.
+
+Example of the style. Output text: "WP2 merged to ai/recreate-gate as engine 0.106.0; ruff not run; gate threshold 60; v1 gaps file lost, rerun lt recreate; 157/171 chunks rendered". Good line: "The second task is finished but not merged yet, and the code check never ran on it. One old file got lost and needs regenerating." Bad line: anything with "WP2", "0.106.0", "ruff", "lt recreate", "157 of 171", because those sound like noise when spoken."""
 
 KINDS = {
     "start": "The developer just sent the request below and the assistant starts on it now. Acknowledge it in at most 8 words, "
@@ -40,7 +43,8 @@ def plain(lines):
 # What Claude Code draws around an answer: the input box (a draft or queued message starts with ❯),
 # its borders, the status line, the spinner / "Cogitated for 28s" line.
 CHROME = re.compile(r"^\s*$|^[\s─━│]+$|^\s*❯|⏵⏵|shift\+tab|esc to interrupt|ctrl\+o to expand|← for agents|↓ to manage"
-                    r"|^\s*(Opus|Sonnet|Haiku|Fable)\b.*\b\d+h\b|^\s*[✻✶✽✢·*]\s+\S+.*(…|\bfor \d+)|^\s*◐")
+                    r"|^\s*(Opus|Sonnet|Haiku|Fable)\b.*\b\d+h\b|^\s*[✻✶✽✢·*]\s+\S+.*(…|\bfor \d+)|^\s*◐"
+                    r"|^\s{2}[◯●]\s+\S+.*\d+[smh]\b.*tokens|^\s{2}● main\s*$|ctrl\+b ctrl\+b|^\s*⎿?\s*Tip:|\(\d+s · timeout")
 TOOL_CALL = re.compile(r"^●\s+[A-Za-z_][\w.:-]*\(")
 USER_PROMPT = re.compile(r"^❯\s+\S")
 
