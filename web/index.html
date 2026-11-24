@@ -1390,15 +1390,15 @@ $("#dlg").addEventListener("keydown", (e) => {
   const head = document.querySelector("#dlg .dhead");
   let x0 = null, y0 = 0;
   head.addEventListener("touchstart", (e) => {
-    if (e.touches.length !== 1 || e.target.closest("button, a")) { x0 = null; return; }
+    if (e.touches.length !== 1) { x0 = null; return; }
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
   }, { passive: true });
   head.addEventListener("touchend", (e) => {
     if (x0 === null) return;
     const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
     x0 = null;
-    if (Math.abs(dx) >= 60 && Math.abs(dx) > 2 * Math.abs(dy)) switchPane(dx < 0 ? 1 : -1);
-  }, { passive: true });
+    if (Math.abs(dx) >= 60 && Math.abs(dx) > 2 * Math.abs(dy) && switchPane(dx < 0 ? 1 : -1)) e.preventDefault();  // no click on the button the swipe started on
+  });
   head.addEventListener("touchcancel", () => { x0 = null; });
   head.style.touchAction = "pan-y";
 })();
