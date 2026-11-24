@@ -1374,14 +1374,34 @@ $("#dlg").addEventListener("keydown", (e) => {
   e.preventDefault(); pressKey(k);
 });
 /* Ctrl+Shift+←/→ jumps to the previous/next terminal, in the order the cards are shown on the dashboard. */
+function switchPane(step) {
+  const ids = [...document.querySelectorAll(".cfoot .open")].map((b) => b.dataset.s);
+  if (ids.length < 2) return false;
+  const i = ids.indexOf(paneName);
+  openPane(ids[i < 0 ? 0 : (i + step + ids.length) % ids.length]);
+  return true;
+}
 $("#dlg").addEventListener("keydown", (e) => {
   if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey || e.isComposing || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
-  const ids = [...document.querySelectorAll(".cfoot .open")].map((b) => b.dataset.s);
-  if (ids.length < 2) return;
-  e.preventDefault();
-  const i = ids.indexOf(paneName), step = e.key === "ArrowRight" ? 1 : -1;
-  openPane(ids[i < 0 ? 0 : (i + step + ids.length) % ids.length]);
+  if (switchPane(e.key === "ArrowRight" ? 1 : -1)) e.preventDefault();
 });
+/* Swiping the header left/right does the same on touch screens: swipe left = next, swipe right = previous. */
+(() => {
+  const head = document.querySelector("#dlg .dhead");
+  let x0 = null, y0 = 0;
+  head.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1 || e.target.closest("button, a")) { x0 = null; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+  }, { passive: true });
+  head.addEventListener("touchend", (e) => {
+    if (x0 === null) return;
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) >= 60 && Math.abs(dx) > 2 * Math.abs(dy)) switchPane(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  head.addEventListener("touchcancel", () => { x0 = null; });
+  head.style.touchAction = "pan-y";
+})();
 if (!TOUCH) msg.placeholder = "Type or dictate… Enter sends, Shift+Enter new line, arrows go to the session, Ctrl+Shift+←/→ other terminal, Alt+↑ last message";
 let sending = false;
 $("#sendf").onsubmit = async (e) => {
