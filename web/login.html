@@ -55,10 +55,8 @@
     {{ERROR}}
     <form method="post" action="{{BASE}}/login">
       <input type="hidden" name="next" value="{{NEXT}}">
-      <label for="pw">Password</label>
-      <input id="pw" name="password" type="password" autocomplete="current-password" autofocus required>
       <label for="code">Authenticator code</label>
-      <input id="code" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" autocomplete="one-time-code" required>
+      <input id="code" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code" autofocus required>
       <button type="submit">Sign in</button>
     </form>
   </div>

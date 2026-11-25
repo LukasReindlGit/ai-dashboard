@@ -35,6 +35,8 @@ import speak
 PORT = int(os.environ.get("PORT", "8000"))
 BASE = os.environ.get("BASE_PATH", "/ai").rstrip("/")
 COOKIE = "aidash"
+DEVICE_COOKIE = "aidash_dev"
+INSECURE_COOKIES = os.environ.get("INSECURE_COOKIES") == "1"  # tests over plain http only
 WEB = Path(__file__).parent / "web"
 STATE_FILE = Path(os.environ.get("STATE_DIR", "/data")) / "state.json"
 LIMITS_FILE = Path(os.environ.get("LIMITS_FILE", "/root/.claude/usage/limits.json"))
@@ -222,15 +224,19 @@ class Handler(BaseHTTPRequestHandler):
     def ip(self):
         peer = self.client_address[0]
         if peer in auth.proxy_ips():
-            return self.headers.get("X-Real-IP") or peer
+            xff = (self.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
+            return self.headers.get("X-Real-IP") or xff or peer
         return peer
 
-    def cookie_token(self):
+    def cookie(self, name):
         for part in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = part.strip().partition("=")
-            if k == COOKIE and v:
+            if k == name and v:
                 return v
         return None
+
+    def cookie_token(self):
+        return self.cookie(COOKIE)
 
     def authed(self):
         return auth.valid_token(self.cookie_token())
@@ -282,14 +288,19 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return path[len(BASE):] or "/"
 
-    def login_page(self, error="", next_url=""):
+    def login_page(self, error="", next_url="", code=None, retry=0):
         msg = f'<div class="err">{html.escape(error)}</div>' if error else ""
         page = LOGIN_HTML.replace("{{BASE}}", BASE).replace("{{ERROR}}", msg)
-        self.send(200 if not error else 401, page.replace("{{NEXT}}", html.escape(safe_next(next_url or self.path))))
+        self.send(code or (200 if not error else 401), page.replace("{{NEXT}}", html.escape(safe_next(next_url or self.path))),
+                  headers=[("Retry-After", str(retry))] if retry else ())
 
     def session_cookie(self, ip):
         return ("Set-Cookie", f"{COOKIE}={auth.make_token(ip)}; Path={BASE}/; Max-Age={auth.SESSION_TTL}; "
-                              "HttpOnly; Secure; SameSite=Strict")
+                              f"HttpOnly;{'' if INSECURE_COOKIES else ' Secure;'} SameSite=Strict")
+
+    def device_cookie(self):
+        return ("Set-Cookie", f"{DEVICE_COOKIE}={auth.device_cookie()}; Path={BASE}/; Max-Age={auth.DEVICE_TTL}; "
+                              f"HttpOnly;{'' if INSECURE_COOKIES else ' Secure;'} SameSite=Strict")
 
     def setup_page(self, error="", pending=None, code=200):
         """Step 1: new password (or the existing one, if only the TOTP is missing). Step 2: scan the QR, enter a code."""
@@ -419,18 +430,18 @@ class Handler(BaseHTTPRequestHandler):
         if auth.needs_setup():
             return self.redirect(f"{BASE}/")
         ip = self.ip()
-        if auth.throttled(ip):
-            return self.login_page("Too many attempts. Try again in a few minutes.")
         form = urllib.parse.parse_qs(self.body(4096).decode(errors="replace"))
-        pw = (form.get("password") or [""])[0]
         code = (form.get("code") or [""])[0]
         next_url = safe_next((form.get("next") or [""])[0])
-        if auth.password_ok(pw) and auth.totp_ok(code):
-            auth.clear_fails(ip)
-            return self.redirect(next_url, [self.session_cookie(ip)])
-        auth.record_fail(ip)
+        ok, retry, _ = auth.login_attempt(code, self.cookie(DEVICE_COOKIE))
+        if ok:
+            return self.redirect(next_url, [self.session_cookie(ip), self.device_cookie()])
+        if retry:
+            mins = -(-retry // 60)
+            wait = f"{mins} minute{'s' * (mins != 1)}" if retry >= 60 else f"{retry} seconds"
+            return self.login_page(f"{auth.FAIL_MSG} Locked: try again in {wait}.", next_url, 429, retry)
         time.sleep(1)
-        return self.login_page("Wrong password or code.", next_url)
+        return self.login_page(auth.FAIL_MSG, next_url)
 
     def setup_post(self):
         if not auth.needs_setup():

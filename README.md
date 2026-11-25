@@ -18,7 +18,7 @@ session is doing and answer it from any browser, including your phone.
 - **Idle sessions sleep.** A Claude session that has been idle for `IDLE_SLEEP_MIN` minutes (default 1) is stopped to free its memory, and its card keeps showing the last screen. Your next message or key resumes it in the same pane with `claude --resume` before it is delivered. Sessions that wait on a permission prompt, run a tool, have an unsent draft in their input box or are attached in a terminal are left alone.
 - **Other machines.** Sessions on your other computers show on the same board, with the machine's name on each card. A small agent on each machine connects out to the dashboard, so the machine needs no open port and can sit behind NAT. Pairing a machine takes one command, and the dashboard can drive its sessions just as it drives its own. See [Other machines](#other-machines).
 - **Per-server accent color.** Pick a color for each server, so browser tabs from several servers are easy to tell apart.
-- **Secure by default.** Logging in takes a password and a TOTP code. Sessions are stored on the server, the page has a strict CSP and CSRF protection, and the container is read-only with all capabilities dropped.
+- **Secure by default.** Logging in takes an authenticator (TOTP) code, with rate limits that tell known devices from unknown ones. Sessions are stored on the server, the page has a strict CSP and CSRF protection, and the container is read-only with all capabilities dropped.
 
 <table>
   <tr>
@@ -240,7 +240,11 @@ tmux sessions on every paired machine. **Treat the login as a root shell on the 
 a shell on each machine.**
 
 - **Setup:** while no password or TOTP secret is set, every page shows the setup screen and the API is closed. Finish setup right after you deploy. To start over, delete `data/auth.json` and `data/sessions.json` and restart.
-- **Login:** a password (stored as a scrypt hash) plus a TOTP code, and each code works only once. Failed logins are limited to 10 per IP per 15 minutes and 50 per hour in total. Restarting the container clears these limits.
+- **Login:** a TOTP code alone (the password is only used by the first-run setup). Each code works once (the last accepted time step is stored) and only the current step +-1 is accepted. Every failure shows the same message, `Invalid code.`; a locked client gets HTTP 429 with `Retry-After`. Two separate buckets, kept in `data/ratelimit.json` so restarts don't reset them:
+  - *Known device* (a signed `aidash_dev` cookie, 30 days, refreshed on each login): 10 failures in 10 minutes lock it, for 30 s doubling per further failure, at most 10 minutes.
+  - *Unknown client*: one global counter for all of them (not per IP). Every 3 consecutive failures lock the next level: 1 minute, 10 minutes, 1 hour, 24 hours. A successful unknown login resets it. Unknown failures never count against known devices.
+  - The client IP (stored with the session) comes from `X-Real-IP`/`X-Forwarded-For` only when the request comes from `TRUSTED_PROXY`, otherwise from the socket.
+  - **Clear lockouts:** `docker compose exec app python3 auth.py reset-lockouts` (takes effect immediately; or delete `data/ratelimit.json`). Run the tests with `python3 -m unittest discover tests`.
 - **Sessions:** sessions are stored on the server in `data/sessions.json` (as sha256 hashes of the tokens) and last 7 days. Delete the file to sign out everywhere.
 - **Cookie:** `HttpOnly; Secure; SameSite=Strict`. Because of this, a link from another site lands on the login page. Open the dashboard from a bookmark.
 - **Requests:** every route except `/ai/health` needs a login. Every write also needs the `X-AIDash` header, which a cross-site form cannot send. Keys sent to sessions must be on a whitelist.
@@ -273,7 +277,7 @@ python3 -c "import qrcode,re;s=re.search(r'^TOTP_SECRET=(.*)$',open('.env').read
 | `host.py` | A machine's own sessions: reads tmux through its socket and the process tree through `/proc` (`pid: host`), and types into, ends, starts and puts sessions to sleep. Both the server and the agent use it. |
 | `remote.py` | Other machines: pairing, tokens, the agents' long poll and commands, and checking what they send. |
 | `agent/` | The agent for other machines (`aidash_agent.py`) and its installer (`install.sh`), both served by the dashboard at `<BASE_PATH>/agent/`. |
-| `auth.py` | First-run setup, password and TOTP login, server-side sessions, rate limiting. |
+| `auth.py` | First-run setup, TOTP login, server-side sessions, rate limiting. |
 | `cron.py` | Crontab parsing and writing, schedule calculations and descriptions, last runs from syslog. |
 | `shots.py` | Screenshot storage, retention and serving, and installing the skill. |
 | `skill/` | Templates for the `dashboard-screenshots` skill. |
