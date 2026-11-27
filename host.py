@@ -234,13 +234,13 @@ def project_of(path):
 def parse_batch(lines):
     """Progress from the batch.py log format ([HH:MM:SS] #N title / #N -> merged ...)."""
     info = {"planned": None, "merged": [], "failed": [], "current": None,
-            "events": [], "limit": None, "sleeping": None, "done": False}
+            "events": [], "jobs": [], "limit": None, "sleeping": None, "done": False}
     started = False
     for l in lines:
         m = re.search(r"== Batch: (\d+) issue", l)
         if m:
             info.update(planned=int(m.group(1)), merged=[], failed=[], current=None,
-                        events=[], limit=None, sleeping=None, done=False)
+                        events=[], jobs=[], limit=None, sleeping=None, done=False)
             started = True
             continue
         m = TS_LINE.match(l)
@@ -254,6 +254,7 @@ def parse_batch(lines):
             num, outcome, dur, rest = r.groups()
             ev = {"t": ts, "issue": int(num), "outcome": outcome, "dur": dur, "text": rest[:220]}
             info["events"].append(ev)
+            info["jobs"].append({**ev, "title": (info["current"] or {}).get("title", "") if (info["current"] or {}).get("issue") == int(num) else ""})
             if outcome == "merged":
                 info["merged"].append(int(num))
                 info["current"] = None
@@ -276,7 +277,34 @@ def parse_batch(lines):
             info["done"] = True
             info["events"].append({"t": ts, "issue": None, "outcome": "info", "dur": None, "text": msg[:220]})
     info["events"] = info["events"][-8:]
+    info["jobs"] = info["jobs"][-200:]
     return info
+
+
+def add_costs(batch, path):
+    """Attach minutes/turns/model/cost from the batch's .batch/runs.tsv to each finished job."""
+    rows = {}
+    try:
+        with open(os.path.join(path, ".batch", "runs.tsv"), encoding="utf-8", errors="replace") as f:
+            head = f.readline().rstrip("\n").split("\t")
+            for line in f.readlines()[-2000:]:
+                r = dict(zip(head, line.rstrip("\n").split("\t")))
+                if r.get("issue", "").isdigit():
+                    rows.setdefault(int(r["issue"]), []).append(r)
+    except OSError:
+        pass
+    for j in batch["jobs"]:
+        cands = [r for r in rows.get(j["issue"], []) if r.get("time", "")[-5:] <= j["t"][:5]]
+        r = cands[-1] if cands else None
+        def num(k, conv):
+            try:
+                return conv(r[k]) if r and r.get(k) not in (None, "") else None
+            except ValueError:
+                return None
+        j["minutes"] = num("minutes", float)
+        j["cost"] = num("cost_usd", float)
+        j["turns"] = num("turns", int)
+        j["model"] = (r or {}).get("model") or None
 
 
 def classify(kind, lines, batch_alive, batch):
@@ -371,6 +399,8 @@ def collect():
             except OSError:
                 pass
         project = project_of(path)
+        if batch:
+            add_costs(batch, path)
 
         running_for = None
         if batch_proc:

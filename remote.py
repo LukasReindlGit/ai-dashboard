@@ -279,8 +279,18 @@ def clean_batch(b):
             events.append({"t": text(e.get("t"), 12) or "", "issue": inum(e.get("issue")),
                            "outcome": out if re.fullmatch(r"\w+", out) else "other",
                            "dur": text(e.get("dur"), 20), "text": text(e.get("text"), 220) or ""})
+    jobs = []
+    for e in (b.get("jobs") if isinstance(b.get("jobs"), list) else [])[-200:]:
+        if isinstance(e, dict):
+            out = text(e.get("outcome"), 20) or ""
+            fl = lambda v: float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e9 else None
+            jobs.append({"t": text(e.get("t"), 12) or "", "issue": inum(e.get("issue")),
+                         "outcome": out if re.fullmatch(r"\w+", out) else "other",
+                         "dur": text(e.get("dur"), 20), "text": text(e.get("text"), 220) or "",
+                         "title": text(e.get("title"), 120) or "", "minutes": fl(e.get("minutes")),
+                         "cost": fl(e.get("cost")), "turns": inum(e.get("turns")), "model": text(e.get("model"), 40)})
     return {
-        "planned": inum(b.get("planned")), "merged": ints(b.get("merged")), "failed": ints(b.get("failed")),
+        "jobs": jobs, "planned": inum(b.get("planned")), "merged": ints(b.get("merged")), "failed": ints(b.get("failed")),
         "current": {"issue": inum(cur.get("issue")) or 0, "title": text(cur.get("title")) or "",
                     "how": text(cur.get("how")) or "", "t": text(cur.get("t"), 12) or ""} if isinstance(cur, dict) else None,
         "events": events, "limit": text(b.get("limit"), 160),

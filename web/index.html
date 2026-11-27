@@ -188,6 +188,15 @@
     background-size: 12px 12px; }
   @keyframes stripe { to { background-position: 12px 0; } }
   .events { list-style: none; margin: 0; padding: 0; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
+  .events.clickable { cursor: pointer; }
+  .events.clickable:hover .x { text-decoration: underline; }
+  #jbdlg .dbody { padding: 0; overflow: auto; }
+  .jtab { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .jtab th, .jtab td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line, #e5e9f0); vertical-align: top; }
+  .jtab th { position: sticky; top: 0; background: var(--card, #fff); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; opacity: .75; }
+  .jtab td.n, .jtab th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .jtab tfoot td { font-weight: 700; }
+  .jtab .jt small { display: block; opacity: .7; font-weight: 400; }
   .events li { display: flex; gap: 8px; align-items: baseline; }
   .events .t { color: var(--muted); flex: none; font-variant-numeric: tabular-nums; }
   .events .o { flex: none; font-weight: 700; font-size: 11px; padding: 0 5px; border-radius: 3px; }
@@ -685,6 +694,14 @@
   </div>
 </dialog>
 
+<dialog id="jbdlg">
+  <div class="dwrap">
+    <div class="dhead"><b id="jbtitle">Finished jobs</b><span id="jbsub" style="opacity:.75;font-size:12px"></span><span class="spacer"></span>
+      <button class="hbtn" id="jbclose">Close</button></div>
+    <div class="dbody" id="jbbody"></div>
+  </div>
+</dialog>
+
 <dialog id="rdlg">
   <div class="dwrap">
     <div class="dhead"><b>Crontab</b><span id="rsub" style="opacity:.75;font-size:12px"></span><span class="spacer"></span>
@@ -1029,7 +1046,7 @@ function batchBlock(s, now) {
   }
   if (b.limit && s.state !== "working") h += `<div class="alert">⚠ ${esc(b.limit)}</div>`;
   if (b.events.length) {
-    h += `<ul class="events">` + b.events.slice(-4).map((e) => {
+    h += `<ul class="events${b.jobs?.length ? " clickable" : ""}"${b.jobs?.length ? ` data-jobs="${esc(s.id)}" title="Show all finished jobs with time and cost"` : ""}>` + b.events.slice(-4).map((e) => {
       const cls = ["merged", "limit", "info"].includes(e.outcome) ? e.outcome : "other";
       return `<li><span class="t">${esc(e.t)}</span><span class="o o-${cls}">${e.issue ? "#" + e.issue + " " : ""}${esc(e.outcome === "info" ? "info" : e.outcome)}</span>
               <span class="x" title="${esc(e.text)}">${e.dur ? esc(e.dur) + " · " : ""}${esc(e.text)}</span></li>`;
@@ -1181,7 +1198,29 @@ async function deleteShot(x) {
   try { await post("/api/shots/delete", { src: x.src, id: x.id }); toast("Deleted"); refresh(); }
   catch (e) { toast(e.message, true); }
 }
+function showJobs(s) {
+  const jobs = s.batch?.jobs || [];
+  const mins = (j) => j.minutes ?? (parseInt(j.dur) || null);
+  const usd = (v) => v == null ? "–" : "$" + v.toFixed(2);
+  const tm = (m) => m == null ? "–" : m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`;
+  const totM = jobs.reduce((n, j) => n + (mins(j) || 0), 0), totC = jobs.reduce((n, j) => n + (j.cost || 0), 0);
+  const hasCost = jobs.some((j) => j.cost != null);
+  $("#jbtitle").textContent = s.name + " · finished jobs";
+  $("#jbsub").textContent = `${jobs.length} job${jobs.length === 1 ? "" : "s"}`;
+  $("#jbbody").innerHTML = jobs.length ? `<table class="jtab"><thead><tr><th>Issue</th><th>Result</th><th class="n">Time</th><th class="n">Cost</th><th class="n">Turns</th></tr></thead><tbody>` +
+    [...jobs].reverse().map((j) => {
+      const cls = ["merged", "limit"].includes(j.outcome) ? j.outcome : "other";
+      return `<tr><td class="jt"><b>#${j.issue}</b>${j.title ? " " + esc(j.title) : ""}<small>${esc(j.t)}${j.model ? " · " + esc(j.model) : ""}${j.text ? " · " + esc(j.text) : ""}</small></td>
+        <td><span class="events"><span class="o o-${cls}">${esc(j.outcome)}</span></span></td>
+        <td class="n">${tm(mins(j))}</td><td class="n">${usd(j.cost)}</td><td class="n">${j.turns ?? "–"}</td></tr>`;
+    }).join("") + `</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${tm(totM)}</td><td class="n">${hasCost ? usd(totC) : "–"}</td><td></td></tr></tfoot></table>`
+    : `<p style="padding:16px">No finished jobs yet.</p>`;
+  if (!$("#jbdlg").open) $("#jbdlg").showModal();
+}
+$("#jbclose").onclick = () => $("#jbdlg").close();
 $("#groups").addEventListener("click", (e) => {
+  const jb = e.target.closest("[data-jobs]");
+  if (jb) { const s = byId(jb.dataset.jobs); if (s) showJobs(s); return; }
   const sd = e.target.closest("[data-sdel]");
   if (sd) { e.stopPropagation(); const s = byId(sd.dataset.sdel); if (s) deleteShot(sessionShots(s)[+sd.dataset.i]); return; }
   const sh = e.target.closest("[data-shots]");
