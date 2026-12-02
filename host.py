@@ -31,7 +31,7 @@ SLEEP_AFTER = int(os.environ.get("IDLE_SLEEP_MIN", "1")) * 60
 CLAUDE_PROJECTS = Path(os.environ.get("CLAUDE_PROJECTS", "/claude/projects"))
 SLEEP_DIR = Path(os.environ.get("SLEEP_DIR") or Path(os.environ.get("STATE_DIR", "/data")) / "asleep")
 PAGE = os.sysconf("SC_PAGE_SIZE")
-KEYS = {"Enter", "Escape", "C-c", "Up", "Down", "Left", "Right", "Tab", "BTab", "BSpace", "Space",
+KEYS = {"Enter", "Escape", "C-c", "C-x", "C-s", "Up", "Down", "Left", "Right", "Tab", "BTab", "BSpace", "Space",
         "y", "n", *"0123456789"}
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")

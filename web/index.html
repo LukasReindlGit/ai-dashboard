@@ -594,6 +594,7 @@
         <button data-k="Tab">Tab</button>
         <button data-k="BTab" title="Shift+Tab: cycle permission mode">⇧Tab</button>
         <button data-k="C-c">Ctrl-C</button>
+        <button data-k="C-x C-s" title="Ctrl-X then Ctrl-S">Ctrl-X Ctrl-S</button>
       </div>
       <form class="sendrow" id="sendf">
         <textarea id="msg" rows="1" placeholder="Type or dictate… Enter for a new line, Send to send"></textarea>
@@ -1371,7 +1372,7 @@ async function pressKey(k) {
   } catch (e) { keyQueue = []; toast(e.message, true); }
   finally { keying = false; }
 }
-document.querySelectorAll("#keys button").forEach((b) => b.onclick = () => pressKey(b.dataset.k));
+document.querySelectorAll("#keys button").forEach((b) => b.onclick = () => b.dataset.k.split(" ").forEach(pressKey));
 const msg = $("#msg");
 const grow = () => {
   msg.classList.toggle("has-text", !!msg.value);
