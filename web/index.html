@@ -517,6 +517,30 @@
     .mrow .tbtn { flex: 1; }
     .tools select { max-width: none; flex: 1; }
   }
+
+  /* ---- radial menu: right-click (or long-press) a card, the terminal or the background */
+  .radial { position: fixed; z-index: 120; width: 300px; height: 300px; margin: -150px 0 0 -150px; display: none;
+    user-select: none; -webkit-user-select: none; touch-action: none; }
+  .radial.open { display: block; animation: rin .12s ease-out; }
+  @keyframes rin { from { transform: scale(.6); opacity: 0; } }
+  .radial svg { position: absolute; inset: 0; overflow: visible; filter: drop-shadow(0 8px 22px rgba(15,23,42,.28)); }
+  .radial path { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; cursor: pointer; transition: fill .08s; }
+  .radial path.pos { fill: color-mix(in srgb, var(--ok-bg) 55%, var(--surface)); }
+  .radial path.neg { fill: color-mix(in srgb, var(--err-bg) 55%, var(--surface)); }
+  .radial path.on { fill: var(--brand); }
+  .radial path.pos.on { fill: var(--ok); } .radial path.neg.on { fill: var(--err); }
+  .radial .rhub { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+  .radial .rl { position: absolute; width: 84px; margin: -22px 0 0 -42px; height: 44px; display: grid; place-items: center;
+    text-align: center; font-size: 11.5px; line-height: 1.2; color: var(--text); pointer-events: none; font-weight: 600; }
+  .radial .rl span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .radial .rl b { display: block; font-size: 15px; line-height: 1.1; }
+  .radial .rl.on { color: #fff; }
+  .radial .rmid { position: absolute; left: 50%; top: 50%; width: 76px; margin: -24px 0 0 -38px; height: 48px; display: grid;
+    place-items: center; text-align: center; font-size: 10.5px; line-height: 1.2; color: var(--muted); pointer-events: none; overflow: hidden; }
+  .radial .rmid b { display: block; color: var(--text); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 76px; }
+  .radial .rhint { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); white-space: nowrap; max-width: 90vw;
+    overflow: hidden; text-overflow: ellipsis; background: var(--navy); color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 6px; }
+  .radial .rhint:empty { display: none; }
 </style>
 </head>
 <body class="v-sessions">
@@ -747,6 +771,7 @@
 </dialog>
 
 <div class="menu" id="menu" role="menu"></div>
+<div class="radial" id="radial" role="menu" aria-label="Quick actions"></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -1077,7 +1102,7 @@ function card(s, now) {
   const body = s.kind === "batch" ? batchBlock(s, now) : s.kind === "claude" ? claudeBlock(s) : "";
   const preview = (s.preview || []).slice(s.kind === "batch" ? -5 : -7).join("\n");  // server-escaped HTML
   const id = esc(s.id);
-  return `<article class="card ${s.state}${s.hidden ? " is-hidden" : ""}${collapsed.c.includes(s.id) ? " collapsed" : ""}">
+  return `<article data-id="${id}" class="card ${s.state}${s.hidden ? " is-hidden" : ""}${collapsed.c.includes(s.id) ? " collapsed" : ""}">
     <div class="chead">
       <div class="avatar ${s.kind}" data-collapse="${id}" title="Collapse / expand">${ICONS[s.kind] || ICONS.shell}</div>
       <div style="min-width:0">
@@ -2275,6 +2300,191 @@ setInterval(() => { if (!document.hidden) refresh(); }, 5000);
 try { new Worker(BASE + "/tick.js").onmessage = () => { if (document.hidden && speakIds.size) refresh(); }; } catch {}
 setInterval(tick, 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+
+/* ---- radial menu. Right-click (or long-press on a phone) a session card or the terminal: a ring of actions that fit
+   what that session is waiting for; on the background, a ring of dashboard actions. Press, flick toward a slice and
+   release to pick it, or release in the middle and click a slice. Each action keeps its direction in every state:
+   up = go ahead (Yes / Continue), down = stop (No / Interrupt), left = open the terminal. Shift+right-click and
+   text fields keep the browser's own menu. */
+const SLOTS = 8, R_OUT = 132, R_IN = 40, R_LBL = 88;
+const RADIAL_TEXT = {  // canned prompts for an idle Claude session
+  continue: "continue",
+  commit: "Commit and deploy.",
+  tests: "Run the tests and fix what fails.",
+  summary: "Summarize in two sentences what you did and what is left.",
+};
+let radial = null;  // {x, y, items[8], sel, dragging}
+function radialSend(s, text, what) {
+  return post("/api/send", { s: s.id, text }).then(() => { toast(`${what} → ${label(s)}`); afterAction(); }, (e) => toast(e.message, true));
+}
+function radialKeys(s, keys, what) {
+  return post("/api/keys", { s: s.id, keys }).then(() => { toast(`${what} → ${label(s)}`); afterAction(); }, (e) => toast(e.message, true));
+}
+const openTerm = (s) => { if (paneName !== s.id) openPane(s.id); };
+function radialItems(s) {
+  const items = Array(SLOTS).fill(null);  // 0 = up, clockwise
+  if (!s) {
+    items[0] = { label: "New session", icon: "＋", tone: "pos", run: () => $("#newbtn").click() };
+    items[1] = { label: "Theme", icon: "◐", run: () => $("#theme").click() };
+    items[2] = { label: "Cron jobs", icon: "⏰", run: () => setView("cron") };
+    items[3] = { label: "Screenshots", icon: "🖼", run: () => setView("shots") };
+    items[6] = { label: "Sessions", icon: "☰", run: () => setView("sessions") };
+    items[7] = { label: "Refresh", icon: "⟳", run: () => refresh() };
+    return items;
+  }
+  const star = { label: s.starred ? "Unstar" : "Star", icon: s.starred ? "★" : "☆", run: () => setStarred(s, !s.starred) };
+  const term = { label: "Open terminal", icon: "⌨", run: () => openTerm(s) };
+  items[6] = paneName === s.id ? null : term;
+  items[5] = star;
+  if (s.kind !== "claude") {
+    items[0] = { label: "Enter", icon: "⏎", tone: "pos", run: () => radialKeys(s, ["Enter"], "Enter") };
+    items[4] = { label: "Ctrl-C", icon: "■", tone: "neg", hint: "stop the running process",
+      run: async () => { if (await confirmBox(`Send Ctrl-C to ${label(s)}?`, "<p>This stops whatever runs in the foreground.</p>", { ok: "Send Ctrl-C", danger: true })) radialKeys(s, ["C-c"], "Ctrl-C"); } };
+    items[3] = { label: s.hidden ? "Unhide" : "Hide", icon: "◌", run: () => setHidden(s, !s.hidden) };
+    return items;
+  }
+  if (s.state === "attention") {
+    const choices = s.choices?.length ? s.choices : [{ n: "1", label: "Option 1" }, { n: "2", label: "Option 2" }, { n: "3", label: "Option 3" }];
+    const at = [0, 1, 2, 3, 7];  // up, then clockwise; down/left stay reserved
+    choices.slice(0, at.length).forEach((c, i) => {
+      const no = /^no\b/i.test(c.label);
+      items[no ? 4 : at[i]] ??= { label: c.label.replace(/\s*\(esc\)$/i, ""), icon: c.n, tone: no ? "neg" : i === 0 ? "pos" : "",
+        hint: `${c.n}. ${c.label}`, run: () => radialKeys(s, [c.n], `Option ${c.n}`) };
+    });
+    items[4] ??= { label: "Cancel", icon: "Esc", tone: "neg", hint: "Esc: no, and tell Claude what to do instead",
+      run: () => radialKeys(s, ["Escape"], "Esc") };
+    items[5] = { label: "Tell Claude…", icon: "✎", hint: "Esc, then write what to do instead",
+      run: () => { radialKeys(s, ["Escape"], "Esc"); openTerm(s); msg.focus(); } };
+    if (paneName === s.id) items[6] = star;
+    return items;
+  }
+  if (s.state === "working") {
+    if (TTS) items[0] = { label: speakIds.has(s.id) ? "Stop speaking" : "Speak when done", icon: speakIds.has(s.id) ? "🔇" : "🔊",
+      run: () => toggleSpeak(s) };
+    items[2] = { label: "Message…", icon: "✎", hint: "write a message; it is queued until Claude is ready",
+      run: () => { openTerm(s); msg.focus(); } };
+    items[4] = { label: "Interrupt", icon: "Esc", tone: "neg", run: () => radialKeys(s, ["Escape"], "Interrupt") };
+    return items;
+  }
+  // idle (also asleep: the next message wakes it)
+  items[0] = { label: "Continue", icon: "▶", tone: "pos", hint: `sends “${RADIAL_TEXT.continue}”`, run: () => radialSend(s, RADIAL_TEXT.continue, "Continue") };
+  items[1] = { label: "Commit & deploy", icon: "⇪", hint: `sends “${RADIAL_TEXT.commit}”`, run: () => radialSend(s, RADIAL_TEXT.commit, "Commit & deploy") };
+  items[2] = { label: "Run tests", icon: "✓", hint: `sends “${RADIAL_TEXT.tests}”`, run: () => radialSend(s, RADIAL_TEXT.tests, "Run tests") };
+  items[3] = { label: "Summarize", icon: "≡", hint: `sends “${RADIAL_TEXT.summary}”`, run: () => radialSend(s, RADIAL_TEXT.summary, "Summarize") };
+  items[4] = { label: "/clear", icon: "⌫", tone: "neg", hint: "start a fresh conversation (asks first)",
+    run: async () => { if (await confirmBox(`Clear ${label(s)}?`, "<p>Sends <code>/clear</code>: the conversation starts over.</p>", { ok: "Send /clear", danger: true })) radialSend(s, "/clear", "/clear"); } };
+  if (SR) items[7] = { label: "Dictate", icon: "🎤", run: () => { openTerm(s); if (!rec) startDictation(); } };
+  if (paneName === s.id) items[6] = star, items[5] = TTS ? { label: speakIds.has(s.id) ? "Stop speaking" : "Speak", icon: "🔊", run: () => toggleSpeak(s) } : null;
+  return items;
+}
+function wedge(i) {
+  const a0 = (i - 0.5) * 2 * Math.PI / SLOTS + 0.025, a1 = (i + 0.5) * 2 * Math.PI / SLOTS - 0.025, c = 150;
+  const pt = (r, a) => `${(c + r * Math.sin(a)).toFixed(1)} ${(c - r * Math.cos(a)).toFixed(1)}`;
+  return `M${pt(R_IN + 4, a0)} L${pt(R_OUT, a0)} A${R_OUT} ${R_OUT} 0 0 1 ${pt(R_OUT, a1)} L${pt(R_IN + 4, a1)} A${R_IN + 4} ${R_IN + 4} 0 0 0 ${pt(R_IN + 4, a0)}Z`;
+}
+function openRadial(x, y, s, dragging) {
+  closeMenu();
+  const items = radialItems(s), el = $("#radial");
+  const m = R_OUT + 8, vh = window.visualViewport ? visualViewport.height : innerHeight;
+  x = Math.max(m, Math.min(innerWidth - m, x)); y = Math.max(m, Math.min(vh - m - 30, y));
+  radial = { x, y, items, sel: -1, dragging, s };
+  el.innerHTML = `<svg viewBox="0 0 300 300" width="300" height="300">${items.map((it, i) => it
+      ? `<path data-i="${i}" class="${it.tone || ""}" d="${wedge(i)}"></path>` : "").join("")}
+      <circle class="rhub" cx="150" cy="150" r="${R_IN}"></circle></svg>
+    ${items.map((it, i) => it ? `<div class="rl" data-i="${i}" style="left:${150 + R_LBL * Math.sin(i * Math.PI / 4)}px;top:${150 - R_LBL * Math.cos(i * Math.PI / 4)}px">
+      <span><b>${esc(it.icon || "")}</b>${esc(it.label)}</span></div>` : "").join("")}
+    <div class="rmid">${s ? `<span><b>${esc(s.name)}</b>${esc(s.label)}</span>` : "<span><b>Dashboard</b></span>"}</div>
+    <div class="rhint"></div>`;
+  ($("#dlg").open ? $("#dlg") : document.body).appendChild(el);  // an open dialog is in the top layer
+  el.style.left = x + "px"; el.style.top = y + "px";
+  el.classList.add("open");
+}
+function closeRadial() { radial = null; $("#radial").classList.remove("open"); }
+function radialSelect(cx, cy) {
+  if (!radial) return;
+  const dx = cx - radial.x, dy = cy - radial.y, d = Math.hypot(dx, dy);
+  let i = -1;
+  if (d > R_IN && d < R_OUT * 2.2) {
+    i = Math.round(((Math.atan2(dx, -dy) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI / SLOTS)) % SLOTS;
+    if (!radial.items[i]) i = -1;
+  }
+  if (i === radial.sel) return;
+  radial.sel = i;
+  $$("#radial [data-i]").forEach((e) => e.classList.toggle("on", +e.dataset.i === i));
+  $("#radial .rhint").textContent = i >= 0 ? radial.items[i].hint || radial.items[i].label : "";
+}
+function radialPick() {
+  const it = radial && radial.sel >= 0 ? radial.items[radial.sel] : null;
+  closeRadial();
+  if (it) it.run();
+}
+function radialTarget(t) {
+  if (t.closest("input, textarea, select, [contenteditable], .menu, .radial")) return undefined;  // keep native behaviour
+  const open = [...document.querySelectorAll("dialog[open]")];
+  if (open.length && !(open.length === 1 && open[0].id === "dlg")) return undefined;  // some other dialog is up
+  if ($("#dlg").open) return byId(paneName) || undefined;
+  const c = t.closest("article.card[data-id]");
+  if (c) return byId(c.dataset.id) || undefined;
+  if (view !== "sessions" || t.closest("a, button, header")) return t.closest("a, button") ? undefined : null;
+  return null;  // background
+}
+document.addEventListener("contextmenu", (e) => {
+  if (radial) { e.preventDefault(); return; }
+  if (e.shiftKey || (!getSelection().isCollapsed && getSelection().toString())) return;  // Shift or selected text: browser menu
+  if (longPressFired) { e.preventDefault(); return; }
+  const s = radialTarget(e.target);
+  if (s === undefined) return;
+  e.preventDefault();
+  // On Linux/macOS the event comes on press, so the button is still down: flick and release picks.
+  openRadial(e.clientX, e.clientY, s, (e.buttons & 2) === 2);
+});
+document.addEventListener("pointermove", (e) => { if (radial) radialSelect(e.clientX, e.clientY); });
+document.addEventListener("pointerup", (e) => {
+  if (!radial) return;
+  if (radial.dragging) {
+    radial.dragging = false;
+    if (radial.sel >= 0) { e.preventDefault(); radialPick(); }  // flicked: done; else stay open for a click
+    return;
+  }
+}, true);
+document.addEventListener("pointerdown", (e) => {
+  if (!radial || radial.dragging) return;
+  e.preventDefault(); e.stopPropagation();
+  radialSelect(e.clientX, e.clientY);
+  swallowClick = true; setTimeout(() => { swallowClick = false; }, 600);  // the click that closed it must not reach the card below
+  if (e.button === 0 || e.pointerType !== "mouse") radialPick(); else closeRadial();
+}, true);
+let swallowClick = false;
+document.addEventListener("click", (e) => {
+  if (swallowClick || $("#radial").contains(e.target)) { swallowClick = false; e.preventDefault(); e.stopPropagation(); }
+}, true);
+document.addEventListener("keydown", (e) => { if (radial && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeRadial(); } }, true);
+addEventListener("blur", closeRadial);
+addEventListener("resize", closeRadial);
+// Phones: hold a finger still for half a second, then slide to a slice and lift.
+let longPress = null, longPressFired = false;
+document.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse" || radial) return;
+  longPressFired = false;
+  const s = radialTarget(e.target);
+  if (s === undefined) return;
+  const x = e.clientX, y = e.clientY;
+  clearTimeout(longPress?.t);
+  longPress = { x, y, t: setTimeout(() => {
+    longPressFired = true; longPress = null;
+    if (navigator.vibrate) navigator.vibrate(12);
+    getSelection().removeAllRanges();
+    openRadial(x, y, s, true);
+  }, 480) };
+});
+document.addEventListener("pointermove", (e) => {
+  if (longPress && Math.hypot(e.clientX - longPress.x, e.clientY - longPress.y) > 10) { clearTimeout(longPress.t); longPress = null; }
+});
+const cancelLongPress = () => { if (longPress) { clearTimeout(longPress.t); longPress = null; } };
+document.addEventListener("pointerup", cancelLongPress);
+document.addEventListener("pointercancel", (e) => { cancelLongPress(); if (radial?.dragging) closeRadial(); });
+document.addEventListener("touchmove", (e) => { if (radial) e.preventDefault(); }, { passive: false });
+document.addEventListener("touchend", (e) => { if (longPressFired) { e.preventDefault(); longPressFired = false; } }, { passive: false });
 </script>
 </body>
 </html>

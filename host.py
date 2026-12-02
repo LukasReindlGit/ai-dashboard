@@ -330,6 +330,23 @@ def classify(kind, lines, batch_alive, batch):
     return ("working", "Running") if batch_alive else ("idle", "Idle shell")
 
 
+CHOICE_RE = re.compile(r"^\s*(?:❯\s*)?(\d{1,2})\.\s+(\S.*?)\s*$")
+
+
+def prompt_choices(lines):
+    """The numbered options of the prompt a Claude session waits on (permission, plan, question), in order."""
+    tail = [l for l in lines if l.strip()][-25:]
+    start = max((i for i, l in enumerate(tail) if (m := CHOICE_RE.match(l)) and m.group(1) == "1"), default=None)
+    if start is None:
+        return []
+    out = []
+    for l in tail[start:]:
+        m = CHOICE_RE.match(l)
+        if m and int(m.group(1)) == len(out) + 1:
+            out.append({"n": m.group(1), "label": m.group(2)[:90]})
+    return out[:9]
+
+
 def collect():
     fmt = "\t".join("#{%s}" % f for f in (
         "session_name", "session_created", "session_attached", "window_index", "pane_index",
@@ -435,6 +452,7 @@ def collect():
             "skills": skills_for(path) if kind == "claude" else None,
             "target": pane["target"], "claude": claude, "asleep": bool(snap),
             "mem": claude["mem"] if claude else None,
+            "choices": prompt_choices(lines) if state == "attention" else [],
         })
     prune_snapshots(out)
     order = {"attention": 0, "working": 1, "waiting": 2, "limit": 3, "idle": 4, "done": 5}
