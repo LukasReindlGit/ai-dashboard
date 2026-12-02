@@ -519,10 +519,10 @@
   }
 
   /* ---- radial menu: right-click (or long-press) a card, the terminal or the background */
-  .radial { position: fixed; z-index: 120; width: 300px; height: 300px; margin: -150px 0 0 -150px; display: none;
+  .radial { position: fixed; z-index: 120; width: 420px; height: 420px; margin: -210px 0 0 -210px; display: none; --k: 1;
     user-select: none; -webkit-user-select: none; touch-action: none; }
-  .radial.open { display: block; animation: rin .12s ease-out; }
-  @keyframes rin { from { transform: scale(.6); opacity: 0; } }
+  .radial.open { display: block; transform: scale(var(--k)); animation: rin .12s ease-out; }
+  @keyframes rin { from { transform: scale(calc(var(--k) * .6)); opacity: 0; } }
   .radial svg { position: absolute; inset: 0; overflow: visible; filter: drop-shadow(0 8px 22px rgba(15,23,42,.28)); }
   .radial path { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; cursor: pointer; transition: fill .08s; }
   .radial path.pos { fill: color-mix(in srgb, var(--ok-bg) 55%, var(--surface)); }
@@ -530,16 +530,16 @@
   .radial path.on { fill: var(--brand); }
   .radial path.pos.on { fill: var(--ok); } .radial path.neg.on { fill: var(--err); }
   .radial .rhub { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
-  .radial .rl { position: absolute; width: 84px; margin: -22px 0 0 -42px; height: 44px; display: grid; place-items: center;
-    text-align: center; font-size: 11.5px; line-height: 1.2; color: var(--text); pointer-events: none; font-weight: 600; }
+  .radial .rl { position: absolute; width: 118px; margin: -30px 0 0 -59px; height: 60px; display: grid; place-items: center;
+    text-align: center; font-size: 14px; line-height: 1.2; color: var(--text); pointer-events: none; font-weight: 600; }
   .radial .rl span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .radial .rl b { display: block; font-size: 15px; line-height: 1.1; }
+  .radial .rl b { display: block; font-size: 21px; line-height: 1.15; }
   .radial .rl.on { color: #fff; }
-  .radial .rmid { position: absolute; left: 50%; top: 50%; width: 76px; margin: -24px 0 0 -38px; height: 48px; display: grid;
-    place-items: center; text-align: center; font-size: 10.5px; line-height: 1.2; color: var(--muted); pointer-events: none; overflow: hidden; }
-  .radial .rmid b { display: block; color: var(--text); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 76px; }
+  .radial .rmid { position: absolute; left: 50%; top: 50%; width: 104px; margin: -32px 0 0 -52px; height: 64px; display: grid;
+    place-items: center; text-align: center; font-size: 12.5px; line-height: 1.2; color: var(--muted); pointer-events: none; overflow: hidden; }
+  .radial .rmid b { display: block; color: var(--text); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 104px; }
   .radial .rhint { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); white-space: nowrap; max-width: 90vw;
-    overflow: hidden; text-overflow: ellipsis; background: var(--navy); color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 6px; }
+    overflow: hidden; text-overflow: ellipsis; background: var(--navy); color: #fff; font-size: 14px; padding: 6px 12px; border-radius: 7px; }
   .radial .rhint:empty { display: none; }
 </style>
 </head>
@@ -2306,7 +2306,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
    release to pick it, or release in the middle and click a slice. Each action keeps its direction in every state:
    up = go ahead (Yes / Continue), down = stop (No / Interrupt), left = open the terminal. Shift+right-click and
    text fields keep the browser's own menu. */
-const SLOTS = 8, R_OUT = 132, R_IN = 40, R_LBL = 88;
+const SLOTS = 8, R_OUT = 186, R_IN = 56, R_LBL = 124, RC = 210;  // RC: centre of the 420px box
 const RADIAL_TEXT = {  // canned prompts for an idle Claude session
   continue: "continue",
   commit: "Commit and deploy.",
@@ -2378,31 +2378,32 @@ function radialItems(s) {
   return items;
 }
 function wedge(i) {
-  const a0 = (i - 0.5) * 2 * Math.PI / SLOTS + 0.025, a1 = (i + 0.5) * 2 * Math.PI / SLOTS - 0.025, c = 150;
+  const a0 = (i - 0.5) * 2 * Math.PI / SLOTS + 0.025, a1 = (i + 0.5) * 2 * Math.PI / SLOTS - 0.025, c = RC;
   const pt = (r, a) => `${(c + r * Math.sin(a)).toFixed(1)} ${(c - r * Math.cos(a)).toFixed(1)}`;
   return `M${pt(R_IN + 4, a0)} L${pt(R_OUT, a0)} A${R_OUT} ${R_OUT} 0 0 1 ${pt(R_OUT, a1)} L${pt(R_IN + 4, a1)} A${R_IN + 4} ${R_IN + 4} 0 0 0 ${pt(R_IN + 4, a0)}Z`;
 }
 function openRadial(x, y, s, dragging) {
   closeMenu();
   const items = radialItems(s), el = $("#radial");
-  const m = R_OUT + 8, vh = window.visualViewport ? visualViewport.height : innerHeight;
+  const vh = window.visualViewport ? visualViewport.height : innerHeight;
+  const k = Math.min(1, (innerWidth - 16) / (2 * R_OUT + 16), (vh - 46) / (2 * R_OUT + 16)), m = k * (R_OUT + 8);  // shrink on small screens
   x = Math.max(m, Math.min(innerWidth - m, x)); y = Math.max(m, Math.min(vh - m - 30, y));
-  radial = { x, y, items, sel: -1, dragging, s };
-  el.innerHTML = `<svg viewBox="0 0 300 300" width="300" height="300">${items.map((it, i) => it
+  radial = { x, y, items, sel: -1, dragging, s, k };
+  el.innerHTML = `<svg viewBox="0 0 420 420" width="420" height="420">${items.map((it, i) => it
       ? `<path data-i="${i}" class="${it.tone || ""}" d="${wedge(i)}"></path>` : "").join("")}
-      <circle class="rhub" cx="150" cy="150" r="${R_IN}"></circle></svg>
-    ${items.map((it, i) => it ? `<div class="rl" data-i="${i}" style="left:${150 + R_LBL * Math.sin(i * Math.PI / 4)}px;top:${150 - R_LBL * Math.cos(i * Math.PI / 4)}px">
+      <circle class="rhub" cx="${RC}" cy="${RC}" r="${R_IN}"></circle></svg>
+    ${items.map((it, i) => it ? `<div class="rl" data-i="${i}" style="left:${RC + R_LBL * Math.sin(i * Math.PI / 4)}px;top:${RC - R_LBL * Math.cos(i * Math.PI / 4)}px">
       <span><b>${esc(it.icon || "")}</b>${esc(it.label)}</span></div>` : "").join("")}
     <div class="rmid">${s ? `<span><b>${esc(s.name)}</b>${esc(s.label)}</span>` : "<span><b>Dashboard</b></span>"}</div>
     <div class="rhint"></div>`;
   ($("#dlg").open ? $("#dlg") : document.body).appendChild(el);  // an open dialog is in the top layer
-  el.style.left = x + "px"; el.style.top = y + "px";
+  el.style.left = x + "px"; el.style.top = y + "px"; el.style.setProperty("--k", k);
   el.classList.add("open");
 }
 function closeRadial() { radial = null; $("#radial").classList.remove("open"); }
 function radialSelect(cx, cy) {
   if (!radial) return;
-  const dx = cx - radial.x, dy = cy - radial.y, d = Math.hypot(dx, dy);
+  const dx = cx - radial.x, dy = cy - radial.y, d = Math.hypot(dx, dy) / radial.k;
   let i = -1;
   if (d > R_IN && d < R_OUT * 2.2) {
     i = Math.round(((Math.atan2(dx, -dy) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI / SLOTS)) % SLOTS;
