@@ -623,10 +623,10 @@
       <form class="sendrow" id="sendf">
         <textarea id="msg" rows="1" placeholder="Type or dictate… Enter for a new line, Send to send"></textarea>
         <div class="sendbtns">
-          <button type="button" class="ghost" id="attach" title="Attach an image (you can also paste or drop one)" aria-label="Attach an image">
+          <button type="button" class="ghost" id="attach" title="Attach images or files (you can also paste them or drop them on the terminal)" aria-label="Attach a file">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
           </button>
-          <input type="file" id="attachfile" accept="image/*" multiple hidden>
+          <input type="file" id="attachfile" multiple hidden>
           <button type="button" class="ghost" id="lang" title="Dictation language (click to switch)">EN</button>
           <button type="button" class="ghost" id="mic" title="Dictate (click again to stop)" aria-label="Dictate">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
@@ -1947,18 +1947,38 @@ async function uploadImage(file, session) {
   return j.path;
 }
 const images = (files) => [...(files || [])].filter((f) => f.type.startsWith("image/"));
-/* terminal view: upload, then put the image's path into the message, so Claude reads it when you send */
+/* any other file goes up as is, in pieces below the proxy's 1 MB cap, and keeps its name */
+const PIECE = 900 * 1024;
+async function uploadFile(file, session) {
+  const up = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  let off = 0;
+  do {
+    const piece = file.slice(off, off + PIECE), final = off + piece.size >= file.size;
+    const q = new URLSearchParams({ up, off, name: file.name || "file", s: session || "" });
+    if (final) q.set("final", "1");
+    const r = await fetch(`${BASE}/api/files/upload?${q}`, {
+      method: "POST", headers: { "X-AIDash": "1", "Content-Type": "application/octet-stream" }, body: piece,
+    });
+    if (r.status === 401) { location.reload(); throw new Error("login"); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    off += piece.size;
+    if (final) return j.path;
+  } while (true);
+}
+/* terminal view: upload, then put the file's path into the message, so Claude reads it when you send.
+   Images are scaled down for Claude; other files are stored unchanged under their own name. */
 async function attachImages(files) {
-  files = images(files);
+  files = [...(files || [])];
   if (!files.length || !paneName) return;
   $("#attach").classList.add("busy");
   try {
     for (const f of files) {
-      const path = await uploadImage(f, paneName);
+      const path = f.type.startsWith("image/") && !f.type.includes("svg") ? await uploadImage(f, paneName).catch(() => uploadFile(f, paneName)) : await uploadFile(f, paneName);
       msg.value = (msg.value.trim() ? msg.value.replace(/\s*$/, " ") : "") + path + " ";
     }
     grow();
-    toast(files.length > 1 ? `${files.length} images attached: their paths are in your message` : "Image attached: its path is in your message");
+    toast(files.length > 1 ? `${files.length} files attached: their paths are in your message` : "Attached: its path is in your message");
     if (!TOUCH) msg.focus();
   } catch (e) { toast(e.message, true); }
   finally { $("#attach").classList.remove("busy"); refresh(); }
@@ -1966,7 +1986,7 @@ async function attachImages(files) {
 $("#attach").onclick = () => $("#attachfile").click();
 $("#attachfile").onchange = (e) => { attachImages(e.target.files); e.target.value = ""; };
 msg.addEventListener("paste", (e) => {
-  const files = images(e.clipboardData?.files);
+  const files = [...(e.clipboardData?.files || [])];
   if (files.length) { e.preventDefault(); attachImages(files); }
 });
 const dragsFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");

@@ -24,7 +24,9 @@ import hashlib
 import json
 import os
 import platform
+import re
 import secrets
+import shutil
 import socket
 import ssl
 import sys
@@ -43,7 +45,7 @@ HERE = Path(__file__).resolve().parent
 # Installed, host.py sits next to this file; in the dashboard's repo it is one folder up.
 HOST_DIR = HERE if (HERE / "host.py").is_file() else HERE.parent
 REVOKED = 3            # exit status when the dashboard no longer accepts the token
-WRITE_OPS = {"send", "keys", "kill", "new", "upload"}
+WRITE_OPS = {"send", "keys", "kill", "new", "upload", "file"}
 MAX_UPLOAD = 20 * 1024 * 1024
 UPLOAD_KEEP_DAYS = 14
 
@@ -275,6 +277,8 @@ class Agent:
                           bool(args.get("resume")), str(args.get("prompt") or "")[:4000])
         elif op == "upload":
             return {"path": save_upload(str(args.get("data") or ""))}
+        elif op == "file":
+            return {"path": save_file(str(args.get("name") or ""), str(args.get("data") or ""))}
         else:
             raise ValueError(f"unknown command {op!r}")
         return None
@@ -310,10 +314,28 @@ def save_upload(b64):
     for old in d.iterdir():
         try:
             if old.stat().st_mtime < cutoff:
-                old.unlink()
+                shutil.rmtree(old) if old.is_dir() else old.unlink()
         except OSError:
             pass
     p = d / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}.{ext}"
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    return str(p)
+
+
+def save_file(name, b64):
+    """Any other file attached in the dashboard: saved privately under its own name, in a folder of its own."""
+    data = base64.b64decode(b64, validate=True)
+    if len(data) > MAX_UPLOAD:
+        raise ValueError("file too large")
+    name = re.sub(r"[^\w.+@-]+", "_", os.path.basename(name.replace("\\", "/"))).strip("._")[-120:] or "file"
+    d = STATE / "uploads"
+    d.mkdir(parents=True, exist_ok=True)
+    os.chmod(d, 0o700)
+    sub = d / f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+    sub.mkdir(mode=0o700)
+    p = sub / name
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(data)

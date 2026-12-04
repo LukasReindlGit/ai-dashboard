@@ -22,6 +22,7 @@ images you only save to disk or describe in the terminal. To show them one, shar
 
 The user can attach images in the dashboard's terminal view. Their message then contains a path such as
 `{{SHOTS_DIR}}/uploads/20261017-142233-ab12cd.webp`. Open it with the Read tool, which shows images.
+They can attach other files too (PDFs, logs, archives…): those arrive as `{{SHOTS_DIR}}/files/<id>/<original name>`.
 If they mention a screenshot but the message has no path:
 
     {{SCRIPT}} --inbox [n]

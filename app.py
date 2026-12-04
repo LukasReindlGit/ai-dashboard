@@ -169,6 +169,38 @@ def upload_shot(handler):
     return shots.save_upload(handler.body(shots.MAX_UPLOAD), name, int(created or 0), cwd, caption)
 
 
+def upload_file(handler):
+    """One piece of any file, attached in the terminal view: ?up=<id>&off=<bytes so far>&name=<file name>
+    &s=<session>, and &final=1 on the last. Returns the stored path after the last piece, else None.
+    A file for another machine's session is stored on that machine."""
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(handler.path).query)
+    g = lambda k: (q.get(k) or [""])[0]
+    part = shots.append_chunk(g("up"), int(g("off") or 0), handler.body(shots.CHUNK))
+    if g("final") != "1":
+        return None
+    mid, name = remote.split(g("s"))
+    if mid:
+        try:
+            data = part.read_bytes()
+        finally:
+            part.unlink(missing_ok=True)
+        if len(data) > 20 * 1024 * 1024:
+            raise ValueError("files for another machine can be at most 20 MB")
+        res = remote.call(mid, "file", {"name": shots.safe_name(g("name")),
+                                         "data": base64.b64encode(data).decode()}, timeout=120) or {}
+        if not isinstance(res.get("path"), str):
+            raise RuntimeError("the machine did not store the file")
+        return res["path"][:400]
+    created, cwd = 0, ""
+    if name:
+        if name not in host.session_names():
+            part.unlink(missing_ok=True)
+            raise ValueError("no such session")
+        created, _, cwd = host.tmux("display-message", "-p", "-t", f"={name}:",
+                               "#{session_created}\t#{pane_current_path}").strip().partition("\t")
+    return shots.finish_file(part, g("name"), name, int(created or 0), cwd)
+
+
 def run_cron_job(body):
     """Start a crontab job now, in a tmux session, with cron's environment.
     Output that the job redirects to a log is followed live in the pane."""
@@ -544,6 +576,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.close_connection = True
                     return reply(413, {"error": f"image too large (max {shots.MAX_UPLOAD // 1024 // 1024} MB)"})
                 return reply(200, {"ok": True, "path": upload_shot(self)})
+            if r == "/api/files/upload":
+                if int(self.headers.get("Content-Length") or 0) > shots.CHUNK:
+                    self.close_connection = True
+                    return reply(413, {"error": "piece too large"})
+                return reply(200, {"ok": True, "path": upload_file(self)})
             body = json.loads(self.body(65536) or b"{}")
             if r == "/api/shots/delete":
                 shots.delete(str(body.get("src") or ""), str(body.get("id") or ""))

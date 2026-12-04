@@ -5,6 +5,7 @@ for Claude on the host too:
 
     shared/<id>.<ext>   from a session, through the dashboard-screenshots skill (skill/share.sh)
     uploads/<id>.<ext>  from the user, attached in the terminal view or the Screenshots tab
+    files/<id>/<name>   other files the user attaches in the terminal view (any type, original name)
     <id>.json           next to each image: session, session_created, cwd, caption, created
 
 On start the skill (skill/ in this repo) is written into the host's ~/.claude/skills, with this
@@ -32,6 +33,9 @@ ID = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{1,16}$")
 FILE = re.compile(r"^(\d{8}-\d{6}-[0-9a-f]{1,16})\.(png|jpg|webp|gif)$")
 TYPES = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
 MAX_UPLOAD = 20 * 1024 * 1024
+MAX_FILE = int(float(os.environ.get("FILES_MAX_MB") or 50) * 1024 * 1024)
+CHUNK = 1024 * 1024        # the page sends files in pieces below this, so a proxy's 1 MB body cap doesn't matter
+TOKEN = re.compile(r"^[0-9a-f]{16,32}$")
 
 LOCK = threading.Lock()
 CACHE = {"key": None, "list": [], "pruned": 0}
@@ -129,6 +133,18 @@ def prune(items):
         s = keep.pop()
         total -= s["size"]
         remove(s["src"], s["id"])
+    files = DIR / "files"
+    for p in files.glob("*") if KEEP_DAYS > 0 else ():  # attached files, and pieces of interrupted ones
+        try:
+            age = now - p.stat().st_mtime
+            if p.is_dir() and age > KEEP_DAYS * 86400:
+                for f in p.iterdir():
+                    f.unlink()
+                p.rmdir()
+            elif p.name.endswith(".part") and age > 3600:
+                p.unlink()
+        except OSError:
+            pass
     for src in SOURCES:  # sidecars without an image, leftover .tmp files of an interrupted share
         for p in (DIR / src).glob("*"):
             try:
@@ -177,6 +193,48 @@ def save_upload(data, session="", session_created=0, cwd="", caption=""):
     tmp.write_bytes(data)
     tmp.replace(d / f"{ident}.{ext}")
     return str(d / f"{ident}.{ext}")
+
+
+def safe_name(name):
+    """A file name as the user's file had it, minus anything that could leave its folder or trip a shell."""
+    name = re.sub(r"[^\w.+@-]+", "_", os.path.basename(str(name or "").replace("\\", "/"))).strip("._")
+    name = re.sub(r"_+\.", ".", name)
+    if len(name) > 120:
+        stem, dot, ext = name.rpartition(".")
+        name = stem[:100] + dot + ext[:15] if dot and stem else name[:120]
+    return name or "file"
+
+
+def append_chunk(token, offset, data):
+    """Append one piece of an attached file to files/.<token>.part and return that path.
+    Pieces must come in order: offset is the size so far."""
+    if not TOKEN.match(token or ""):
+        raise ValueError("bad upload id")
+    d = DIR / "files"
+    d.mkdir(parents=True, exist_ok=True)
+    part = d / f".{token}.part"
+    have = part.stat().st_size if part.exists() else 0
+    if offset != have:
+        raise ValueError("upload out of order, try again")
+    if have + len(data) > MAX_FILE:
+        part.unlink(missing_ok=True)
+        raise ValueError(f"file too large (max {MAX_FILE // 1024 // 1024} MB)")
+    with open(part, "ab") as f:
+        f.write(data)
+    return part
+
+
+def finish_file(part, name, session="", session_created=0, cwd=""):
+    """Move a complete upload to files/<id>/<name>, next to a .meta.json; returns its path."""
+    ident = new_id()
+    d = DIR / "files" / ident
+    d.mkdir()
+    meta = {"id": ident, "name": str(name)[:300], "session": session,
+            "session_created": int(session_created or 0), "cwd": cwd, "created": int(time.time())}
+    (d / ".meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
+    dest = d / safe_name(name)
+    part.replace(dest)
+    return str(dest)
 
 
 def delete(src, ident):
