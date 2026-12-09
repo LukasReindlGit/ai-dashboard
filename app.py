@@ -8,6 +8,7 @@ there and connects out to this dashboard: see remote.py. Besides reading, the pa
 into a session, hide or end one, and start a new Claude session in a project — all behind
 the login, and every write needs the X-AIDash header so another site can't trigger it (CSRF).
 Screenshots that sessions share or the user uploads: see shots.py.
+What the user types into Claude is logged per project: see inputs.py.
 """
 
 import base64
@@ -28,6 +29,7 @@ from pathlib import Path
 import auth
 import cron
 import host
+import inputs
 import remote
 import shots
 import speak
@@ -670,6 +672,7 @@ if __name__ == "__main__":
           flush=True)
     if host.SLEEP_AFTER:
         threading.Thread(target=host.sleeper, daemon=True).start()
+    inputs.start()
     print(f"aidash on :{PORT}{BASE}/", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 

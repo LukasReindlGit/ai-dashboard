@@ -32,8 +32,8 @@
 #     host knows how to share an image with you. Both must be writable by RUN_AS.
 #   - /var/log is mounted read-only for the jobs' log files and, with LOG_GROUP (the
 #     group that may read syslog, adm = 4 on Debian/Ubuntu), each job's last run.
-#   - ./data holds state.json (hidden sessions), auth.json (login), sessions.json. It must be
-#     writable by RUN_AS.
+#   - ./data holds state.json (hidden sessions), auth.json (login), sessions.json and inputs/
+#     (what you typed into Claude, per project). It must be writable by RUN_AS.
 # Holding the tmux socket means driving the host's tmux, so everything except
 # <BASE_PATH>/health needs a login (password + TOTP code), and every write needs the
 # X-AIDash header (CSRF guard). Sessions live in ./data/sessions.json; delete it to sign
@@ -68,6 +68,7 @@ services:
       IDLE_SLEEP_MIN: ${IDLE_SLEEP_MIN:-1}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       SPEAK_MODEL: ${SPEAK_MODEL:-claude-haiku-5-5}
+      INPUT_LOG_MAX_MB: ${INPUT_LOG_MAX_MB:-50}
       SHOTS_KEEP_DAYS: ${SHOTS_KEEP_DAYS:-14}
       SHOTS_MAX_MB: ${SHOTS_MAX_MB:-500}
       SKILL_DIR: ${CLAUDE_DIR}/skills/dashboard-screenshots
