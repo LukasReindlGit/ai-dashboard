@@ -469,7 +469,8 @@ class Handler(BaseHTTPRequestHandler):
         next_url = safe_next((form.get("next") or [""])[0])
         ok, retry, _ = auth.login_attempt(code, self.cookie(DEVICE_COOKIE))
         if ok:
-            return self.redirect(next_url, [self.session_cookie(ip), self.device_cookie()])
+            remember = (form.get("remember") or [""])[0] == "1"
+            return self.redirect(next_url, [self.session_cookie(ip)] + ([self.device_cookie()] if remember else []))
         if retry:
             mins = -(-retry // 60)
             wait = f"{mins} minute{'s' * (mins != 1)}" if retry >= 60 else f"{retry} seconds"
