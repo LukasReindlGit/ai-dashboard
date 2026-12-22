@@ -556,6 +556,7 @@
     <div class="limits" id="limits"></div>
     <span class="live" id="live"><i></i><span id="updated">connecting…</span></span>
     <button class="hbtn" id="machbtn" title="Other machines whose sessions show here"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="hide-sm">Machines</span><span id="machn"></span></button>
+    <button class="hbtn" id="radialbtn" title="Radial menu on right-click / long-press: on">◉</button>
     <button class="hbtn hide-sm" id="theme" title="Toggle theme">◐</button>
     <a class="hbtn" href="{{BASE}}/logout">Sign out</a>
   </div>
@@ -2439,7 +2440,22 @@ function radialPick() {
   closeRadial();
   if (it) it.run();
 }
+let radialOff = false;
+try { radialOff = localStorage.getItem("aidash-radial-off") === "1"; } catch {}
+function syncRadialBtn() {
+  const b = $("#radialbtn");
+  b.textContent = radialOff ? "○" : "◉";
+  b.title = radialOff ? "Radial menu is off (normal right-click, text selection works): click to turn on" : "Radial menu on right-click / long-press: click to turn off (Shift+right-click always gives the browser menu)";
+  b.style.opacity = radialOff ? .6 : 1;
+}
+$("#radialbtn").onclick = () => {
+  radialOff = !radialOff; closeRadial();
+  try { localStorage.setItem("aidash-radial-off", radialOff ? "1" : "0"); } catch {}
+  syncRadialBtn();
+};
+syncRadialBtn();
 function radialTarget(t) {
+  if (radialOff) return undefined;
   if (t.closest("input, textarea, select, [contenteditable], .menu, .radial")) return undefined;  // keep native behaviour
   const open = [...document.querySelectorAll("dialog[open]")];
   if (open.length && !(open.length === 1 && open[0].id === "dlg")) return undefined;  // some other dialog is up
