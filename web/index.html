@@ -556,7 +556,7 @@
     <div class="limits" id="limits"></div>
     <span class="live" id="live"><i></i><span id="updated">connecting…</span></span>
     <button class="hbtn" id="machbtn" title="Other machines whose sessions show here"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="hide-sm">Machines</span><span id="machn"></span></button>
-    <button class="hbtn" id="radialbtn" title="Radial menu on right-click / long-press: on">◉</button>
+    <button class="hbtn radialbtn" id="radialbtn" title="Radial menu on right-click / long-press: on">◉</button>
     <button class="hbtn hide-sm" id="theme" title="Toggle theme">◐</button>
     <a class="hbtn" href="{{BASE}}/logout">Sign out</a>
   </div>
@@ -600,6 +600,7 @@
       <a class="hbtn" id="dgit" target="_blank" rel="noopener" title="Open the repo's issues"><span id="dgiticon"></span><span class="hide-sm">Issues</span></a>
       <button class="hbtn" id="dshots" title="Screenshots of this session"></button>
       <button class="hbtn" id="dcmds">Commands ▾</button>
+      <button class="hbtn radialbtn" id="dradialbtn">◉</button>
       <button class="hbtn hide-sm" id="dfollow">Following</button>
       <button class="hbtn" id="dclose">Close</button>
     </div>
@@ -2443,12 +2444,13 @@ function radialPick() {
 let radialOff = false;
 try { radialOff = localStorage.getItem("aidash-radial-off") === "1"; } catch {}
 function syncRadialBtn() {
-  const b = $("#radialbtn");
+  for (const b of $$(".radialbtn")) {
   b.textContent = radialOff ? "○" : "◉";
   b.title = radialOff ? "Radial menu is off (normal right-click, text selection works): click to turn on" : "Radial menu on right-click / long-press: click to turn off (Shift+right-click always gives the browser menu)";
   b.style.opacity = radialOff ? .6 : 1;
+  }
 }
-$("#radialbtn").onclick = () => {
+for (const b of $$(".radialbtn")) b.onclick = () => {
   radialOff = !radialOff; closeRadial();
   try { localStorage.setItem("aidash-radial-off", radialOff ? "1" : "0"); } catch {}
   syncRadialBtn();
