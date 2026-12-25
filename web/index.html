@@ -2330,7 +2330,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
    text fields keep the browser's own menu. */
 const SLOTS = 8, R_OUT = 186, R_IN = 56, R_LBL = 124, RC = 210;  // RC: centre of the 420px box
 const RADIAL_TEXT = {  // canned prompts for an idle Claude session
-  continue: "continue",
+  continue: "I'm away (asleep or AFK), so keep working autonomously until everything is done: continue the current task, then pick up the next open work (remaining issues, batches, loops, the factory) without waiting for me. Don't ask questions: decide sensibly, and note anything that really needs me in a short list at the end. Run the tests, commit, deploy and push as you go. If you hit a usage limit, wait and resume. Stop only when all work is finished or truly blocked, then summarize what you did.",
   commit: "Commit and deploy.",
   tests: "Run the tests and fix what fails.",
   summary: "Summarize in two sentences what you did and what is left.",
@@ -2389,7 +2389,7 @@ function radialItems(s) {
     return items;
   }
   // idle (also asleep: the next message wakes it)
-  items[0] = { label: "Continue", icon: "▶", tone: "pos", hint: `sends “${RADIAL_TEXT.continue}”`, run: () => radialSend(s, RADIAL_TEXT.continue, "Continue") };
+  items[0] = { label: "Work on autonomously", icon: "∞", tone: "pos", hint: "sends: keep working autonomously (loops, batches, factory) while you are away", run: () => radialSend(s, RADIAL_TEXT.continue, "Autonomous work") };
   items[1] = { label: "Commit & deploy", icon: "⇪", hint: `sends “${RADIAL_TEXT.commit}”`, run: () => radialSend(s, RADIAL_TEXT.commit, "Commit & deploy") };
   items[2] = { label: "Run tests", icon: "✓", hint: `sends “${RADIAL_TEXT.tests}”`, run: () => radialSend(s, RADIAL_TEXT.tests, "Run tests") };
   items[3] = { label: "Summarize", icon: "≡", hint: `sends “${RADIAL_TEXT.summary}”`, run: () => radialSend(s, RADIAL_TEXT.summary, "Summarize") };
