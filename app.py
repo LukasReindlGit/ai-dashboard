@@ -12,6 +12,7 @@ What the user types into Claude is logged per project: see inputs.py.
 """
 
 import base64
+import gzip
 import hashlib
 import html
 import json
@@ -300,8 +301,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def send(self, code, body, ctype="text/html; charset=utf-8", headers=(), nonce=None, cache="no-store"):
         data = body.encode() if isinstance(body, str) else body
+        # Text over 1 KB goes gzipped when the browser takes it: the open terminal's scrollback
+        # (re-fetched every 2 s) is ~1 MB of JSON that shrinks ~6x, and the page 157 KB -> 46 KB.
+        gz = (len(data) > 1024 and "gzip" in self.headers.get("Accept-Encoding", "")
+              and ctype.split(";")[0] in ("text/html", "application/json", "text/javascript"))
+        if gz:
+            data = gzip.compress(data, 3)
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache)
         self.send_header("X-Frame-Options", "DENY")
