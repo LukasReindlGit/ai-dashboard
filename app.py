@@ -450,13 +450,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, '{"error":"unknown project"}', "application/json")
             return self.send(200, json.dumps(host.skills_for(path)), "application/json")
         if r == "/api/pane":
+            # ?n=<last lines> (absent: the whole scrollback), ?h=<hash of the last answer>: unchanged -> {"same": true}
             try:
                 mid, name = remote.split((q.get("s") or [""])[0])
+                try:
+                    n = max(20, min(int((q.get("n") or [""])[0]), 20000))
+                except ValueError:
+                    n = None
                 if mid:
-                    return self.send(200, json.dumps({"html": remote.pane(mid, name)}), "application/json")
-                if name not in host.session_names():
+                    lines = remote.pane(mid, name)
+                elif name not in host.session_names():
                     return self.send(404, '{"error":"no such session"}', "application/json")
-                return self.send(200, json.dumps({"html": host.pane_html(name)}), "application/json")
+                else:
+                    lines = host.pane_html(name, n)
+                if n:
+                    lines = lines[-n:]
+                h = hashlib.md5("\n".join(lines).encode()).hexdigest()[:16]
+                if (q.get("h") or [""])[0] == h:
+                    return self.send(200, json.dumps({"same": True, "h": h}), "application/json")
+                return self.send(200, json.dumps({"html": lines, "h": h}), "application/json")
             except Exception as e:
                 return self.send(500, json.dumps({"error": str(e)}), "application/json")
         return self.send(404, "not found", "text/plain")

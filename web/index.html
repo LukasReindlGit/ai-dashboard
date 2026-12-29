@@ -306,6 +306,7 @@
   .dhead b { font-size: 15px; }
   .dhead .spacer { flex: 1; }
   .dbody { flex: 1; overflow: auto; padding: 12px 16px; white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.45; }
+  .earlier { display: block; margin: 0 0 .6em; padding: .3em .8em; background: #1b2a44; color: #8ec5ff; border: 1px solid #2b4268; border-radius: 6px; cursor: pointer; font: inherit; }
   .fold .fh { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fold .fh:hover { background: #ffffff10; }
   .fold .fh .chev { opacity: .6; width: 1em; }
@@ -1320,27 +1321,30 @@ function foldBash(lines) {
   return out.join("").replace(/\n$/, "");
 }
 $("#dbody").addEventListener("click", (e) => {
+  if (e.target.closest("[data-earlier]")) { paneLines = 0; paneHtml = paneHash = ""; setFollow(false); loadPane(); return; }
   const f = e.target.closest(".fold");
   if (!f || !getSelection().isCollapsed) return;
   const on = f.classList.toggle("open"), id = f.dataset.fold;
   on ? bashOpen.add(id) : bashOpen.delete(id);
-  paneHtml = "";  // re-render next poll so the "+N lines" hint matches
+  paneHtml = paneHash = "";  // re-render next poll so the "+N lines" hint matches
   loadPane();
 });
-let paneName = null, paneTimer = null, follow = true, paneHtml = "";
+let paneName = null, paneTimer = null, follow = true, paneHtml = "", paneHash = "", paneLines = 400;  // paneLines: last N lines only until "Load earlier" (0 = all)
 function setFollow(on) { follow = on; $("#dfollow").textContent = on ? "Following" : "Paused"; }
 async function loadPane() {
   const name = paneName;
   if (!name) return;
   let j;
-  try { j = await (await fetch(BASE + "/api/pane?s=" + encodeURIComponent(name), { cache: "no-store" })).json(); }
+  const lines = paneLines;
+  try { j = await (await fetch(BASE + "/api/pane?s=" + encodeURIComponent(name) + (lines ? "&n=" + lines : "") + (paneHash ? "&h=" + paneHash : ""), { cache: "no-store" })).json(); }
   catch { return; }  // offline for a moment: keep what's shown, the next poll retries
-  if (name !== paneName) return;
+  if (name !== paneName || lines !== paneLines) return;
+  if (j.same) return;  // nothing new since the last poll: the server sent no text
   const el = $("#dbody"), html = j.html ? foldBash(j.html) : esc(j.error || "error");  // escaped and colourised server-side
   // Only touch the DOM when something changed, and not while you're selecting text in it (it would drop the selection).
   const sel = getSelection();
   if (html === paneHtml || (!sel.isCollapsed && el.contains(sel.anchorNode))) return;
-  paneHtml = html; el.innerHTML = html;
+  paneHtml = html; paneHash = j.h || ""; el.innerHTML = (lines ? '<button class="earlier" type="button" data-earlier>Load earlier output</button>\n' : "") + html;
   if (follow) el.scrollTop = el.scrollHeight;
 }
 /* The terminal has its own URL, BASE/t/<session>: a link opens it, Back closes it, a reload keeps it open. */
@@ -1349,7 +1353,7 @@ let panePushed = false;  // we pushed the /t/ entry ourselves, so closing can go
 function openPane(name, fromUrl) {  // name: the session's id
   if (paneName && paneName !== name) saveDraft();
   const s = byId(name);
-  paneName = name; paneHtml = ""; setFollow(true);
+  paneName = name; paneHtml = paneHash = ""; paneLines = 400; setFollow(true);
   if (!fromUrl && paneOfPath() !== name) {
     const url = BASE + "/t/" + encodeURIComponent(name) + location.hash;
     if (paneOfPath()) history.replaceState(null, "", url); else { history.pushState(null, "", url); panePushed = true; }
